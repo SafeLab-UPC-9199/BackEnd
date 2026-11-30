@@ -155,8 +155,11 @@ public class AuthenticationController {
             var userResource = UserResourceFromEntityAssembler.toResourceFromEntity(user.get());
             return ResponseEntity.status(HttpStatus.CREATED).body(userResource);
         } catch (UserAlreadyExistsException e) {
+            String message = (e.getMessage() != null && !e.getMessage().isBlank())
+                    ? e.getMessage()
+                    : "Attempt to register with an already existing username or email in database";
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(apiError(HttpStatus.CONFLICT, "Attempt to register with an already existing username or email in database", request));
+                    .body(apiError(HttpStatus.CONFLICT, message, request));
         } catch (RuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(apiError(HttpStatus.BAD_REQUEST, e.getMessage(), request));

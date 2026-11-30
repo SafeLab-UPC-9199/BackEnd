@@ -151,7 +151,13 @@ public class UserCommandServiceImpl implements UserCommandService {
 
     @Override
     public Optional<User> handle(SignUpCommand command) {
-        if (userRepository.existsByEmail(command.email())) {
+        var existingOptional = userRepository.findByEmail(command.email());
+        if (existingOptional.isPresent()) {
+            var existing = existingOptional.get();
+            if (!existing.isConfirmed()) {
+                sendNewConfirmationCode(existing);
+                throw new UserAlreadyExistsException("EMAIL_ALREADY_EXISTS_UNCONFIRMED");
+            }
             throw new UserAlreadyExistsException("Attempt to register with an already existing username or email in database");
         }
 
@@ -169,11 +175,8 @@ public class UserCommandServiceImpl implements UserCommandService {
             user.setConfirmed(true);
             userRepository.save(user);
         } else {
-            String code = generateConfirmationCode();
-            user.setConfirmationCode(code);
             user.setConfirmed(false);
-            userRepository.save(user);
-            emailService.sendVerificationEmail(user.getEmail(), user.getFullName(), code);
+            sendNewConfirmationCode(user);
         }
 
         eventPublisher.publishEvent(new UserRegisteredEvent(user.getEmail(), user.getFullName()));
@@ -206,11 +209,15 @@ public class UserCommandServiceImpl implements UserCommandService {
         if (user.isConfirmed()) {
             return false;
         }
+        sendNewConfirmationCode(user);
+        return true;
+    }
+
+    private void sendNewConfirmationCode(User user) {
         String code = generateConfirmationCode();
         user.setConfirmationCode(code);
         userRepository.save(user);
         emailService.sendVerificationEmail(user.getEmail(), user.getFullName(), code);
-        return true;
     }
 
     private String generateConfirmationCode() {

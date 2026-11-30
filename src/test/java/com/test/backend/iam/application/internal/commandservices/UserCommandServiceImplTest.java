@@ -157,7 +157,7 @@ class UserCommandServiceImplTest {
                 "New User",
                 List.of(Roles.ROLE_USER)
         );
-        when(userRepository.existsByEmail("newuser@safelab.pe")).thenReturn(false);
+        when(userRepository.findByEmail("newuser@safelab.pe")).thenReturn(Optional.empty());
         var role = new Role(Roles.ROLE_USER);
         when(roleRepository.findByName(Roles.ROLE_USER)).thenReturn(Optional.of(role));
         when(hashingService.encode("Password123!")).thenReturn("encodedPassword");
@@ -166,14 +166,14 @@ class UserCommandServiceImplTest {
 
         assertTrue(result.isPresent());
         assertEquals("newuser@safelab.pe", result.get().getEmail());
-        verify(userRepository).existsByEmail("newuser@safelab.pe");
+        verify(userRepository).findByEmail("newuser@safelab.pe");
         verify(userRepository).save(any(User.class));
         verify(emailService).sendVerificationEmail(eq("newuser@safelab.pe"), eq("New User"), anyString());
         verify(eventPublisher).publishEvent(any(com.test.backend.iam.domain.model.events.UserRegisteredEvent.class));
     }
 
     @Test
-    @DisplayName("handle(SignUpCommand) should throw UserAlreadyExistsException when email already exists (AAA)")
+    @DisplayName("handle(SignUpCommand) should throw UserAlreadyExistsException when email already exists and is confirmed (AAA)")
     void handle_SignUp_ShouldThrowException_WhenEmailAlreadyExists() {
         var command = new SignUpCommand(
                 "existing@safelab.pe",
@@ -181,12 +181,39 @@ class UserCommandServiceImplTest {
                 "Existing User",
                 List.of(Roles.ROLE_USER)
         );
-        when(userRepository.existsByEmail("existing@safelab.pe")).thenReturn(true);
+        var existing = new User("existing@safelab.pe", "pwd", "Existing User");
+        existing.setConfirmed(true);
+        when(userRepository.findByEmail("existing@safelab.pe")).thenReturn(Optional.of(existing));
 
-        assertThrows(UserAlreadyExistsException.class, () -> service.handle(command));
-        verify(userRepository).existsByEmail("existing@safelab.pe");
+        var ex = assertThrows(UserAlreadyExistsException.class, () -> service.handle(command));
+        assertEquals("Attempt to register with an already existing username or email in database", ex.getMessage());
+        verify(userRepository).findByEmail("existing@safelab.pe");
         verifyNoMoreInteractions(userRepository);
         verifyNoInteractions(emailService, hashingService);
+    }
+
+    @Test
+    @DisplayName("handle(SignUpCommand) should regenerate code, resend email, and throw EMAIL_ALREADY_EXISTS_UNCONFIRMED when unconfirmed (AAA)")
+    void handle_SignUp_ShouldResendCodeAndThrow_WhenEmailExistsUnconfirmed() {
+        var command = new SignUpCommand(
+                "unconfirmed@safelab.pe",
+                "Password123!",
+                "Unconfirmed User",
+                List.of(Roles.ROLE_USER)
+        );
+        var existing = new User("unconfirmed@safelab.pe", "pwd", "Unconfirmed User");
+        existing.setConfirmed(false);
+        existing.setConfirmationCode("000000");
+        when(userRepository.findByEmail("unconfirmed@safelab.pe")).thenReturn(Optional.of(existing));
+
+        var ex = assertThrows(UserAlreadyExistsException.class, () -> service.handle(command));
+
+        assertEquals("EMAIL_ALREADY_EXISTS_UNCONFIRMED", ex.getMessage());
+        assertNotNull(existing.getConfirmationCode());
+        assertTrue(existing.getConfirmationCode().matches("\\d{6}"));
+        verify(userRepository).save(existing);
+        verify(emailService).sendVerificationEmail("unconfirmed@safelab.pe", "Unconfirmed User", existing.getConfirmationCode());
+        verifyNoInteractions(hashingService, eventPublisher);
     }
 
     @Test
