@@ -1,7 +1,7 @@
 package com.test.backend.shared.application;
 
-import com.test.backend.automation.infrastructure.persistence.jpa.repositories.UserProfileRepository;
 import com.test.backend.automation.domain.model.aggregates.UserProfile;
+import com.test.backend.automation.infrastructure.persistence.jpa.repositories.UserProfileRepository;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
@@ -16,9 +16,6 @@ public class CurrentWorkspaceService {
         this.userProfileRepository = userProfileRepository;
     }
 
-    /**
-     * Resolves the email of the currently authenticated user.
-     */
     public Optional<String> getCurrentUserEmail() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
@@ -27,27 +24,23 @@ public class CurrentWorkspaceService {
         return Optional.of(authentication.getName());
     }
 
-    /**
-     * Resolves the workspace ID of the currently authenticated user.
-     */
     public Optional<Long> getCurrentWorkspaceId() {
         return getCurrentUserEmail()
                 .flatMap(userProfileRepository::findByEmail)
-                .map(profile -> profile.getWorkspaceId());
+                .map(UserProfile::getWorkspaceId);
     }
 
-    /**
-     * Resolves the UserProfile of the currently authenticated user.
-     */
     public Optional<UserProfile> getCurrentUserProfile() {
         return getCurrentUserEmail()
                 .flatMap(userProfileRepository::findByEmail);
     }
 
-    /**
-     * Checks if the currently authenticated user has the Administrator role.
-     */
     public boolean isCurrentUserAdmin() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && auth.getAuthorities() != null && !auth.getAuthorities().isEmpty()) {
+            return auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equalsIgnoreCase(a.getAuthority()));
+        }
         return getCurrentUserProfile()
                 .map(profile -> profile.getRole() != null && "Administrator".equalsIgnoreCase(profile.getRole().getName()))
                 .orElse(false);

@@ -55,6 +55,9 @@ public class OutboxRabbitPublisher {
         properties.setCorrelationId(outbox.getCorrelationId());
         // Persistent delivery mode + durable queue: messages survive a broker restart.
         properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        String schemaVersion = (outbox.getSchemaVersion() != null && !outbox.getSchemaVersion().isBlank())
+                ? outbox.getSchemaVersion() : SharedEventOutbox.DEFAULT_SCHEMA_VERSION;
+        properties.setHeader("x-schema-version", schemaVersion);
 
         var message = new Message(outbox.getPayload().getBytes(StandardCharsets.UTF_8), properties);
         rabbitTemplate.send(MqTopology.EVENTS_EXCHANGE, MqTopology.TEMPERATURE_READING_ROUTING_KEY, message);

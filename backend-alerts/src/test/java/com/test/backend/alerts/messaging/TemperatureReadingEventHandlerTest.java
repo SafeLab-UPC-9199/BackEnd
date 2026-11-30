@@ -117,6 +117,19 @@ class TemperatureReadingEventHandlerTest {
         verify(processedEventRepository, times(1)).saveAndFlush(any(ProcessedEvent.class));
     }
 
+    @Test
+    @DisplayName("rechaza version de esquema incompatible")
+    void rejectsUnsupportedSchemaVersion() {
+        var props = new MessageProperties();
+        props.setMessageId("outbox-event-bad-ver");
+        props.setContentType("application/json");
+        props.setHeader("x-schema-version", "2.0");
+        var msg = new Message(THERMAL_READING.getBytes(StandardCharsets.UTF_8), props);
+
+        assertThrows(IllegalStateException.class, () -> handler.onMessage(msg));
+        verifyNoInteractions(evaluateReadingUseCase, processedEventRepository);
+    }
+
     private Message message(String messageId, String body) {
         var properties = new MessageProperties();
         properties.setMessageId(messageId);

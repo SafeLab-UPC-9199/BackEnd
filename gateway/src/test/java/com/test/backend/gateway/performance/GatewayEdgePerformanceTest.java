@@ -79,15 +79,16 @@ class GatewayEdgePerformanceTest {
 
     /** Ensures the demo admin exists and returns a fresh JWT. */
     private String signIn() throws Exception {
+        var clientHeader = List.<String[]>of(new String[]{"X-Forwarded-For", "198.51.100.1"});
         var signup = "{\"email\":\"" + ADMIN_EMAIL + "\",\"password\":\"" + ADMIN_PASSWORD
                 + "\",\"fullName\":\"Admin SafeLab\",\"roles\":[\"ROLE_ADMIN\"]}";
-        var created = send("POST", "/api/v1/authentication/sign-up", null, signup);
+        var created = send("POST", "/api/v1/authentication/sign-up", clientHeader, signup);
         assertTrue(created.status() == 201 || created.status() == 409,
                 "sign-up must succeed or report the user already exists, got "
                         + created.status() + ": " + created.body());
 
         var signin = "{\"email\":\"" + ADMIN_EMAIL + "\",\"password\":\"" + ADMIN_PASSWORD + "\"}";
-        var login = send("POST", "/api/v1/authentication/sign-in", null, signin);
+        var login = send("POST", "/api/v1/authentication/sign-in", clientHeader, signin);
         assertEquals(200, login.status(), "sign-in failed: " + login.body());
         JsonNode node = MAPPER.readTree(login.body());
         var token = node.path("token").asText(null);
@@ -118,16 +119,21 @@ class GatewayEdgePerformanceTest {
     @Test
     void authenticatedReadLatencyThroughEdge() throws Exception {
         var token = signIn();
-        var auth = new String[][]{{"Authorization", "Bearer " + token}};
 
         for (int i = 0; i < 5; i++) {
-            var warmup = send("GET", "/api/v1/laboratories", List.of(auth), null);
+            var headers = List.of(
+                    new String[]{"Authorization", "Bearer " + token},
+                    new String[]{"X-Forwarded-For", "198.51.100.1"});
+            var warmup = send("GET", "/api/v1/laboratories", headers, null);
             assertEquals(200, warmup.status(), "warmup read failed: " + warmup.body());
         }
 
         var durations = new ArrayList<Long>(READ_ITERATIONS);
         for (int i = 0; i < READ_ITERATIONS; i++) {
-            var response = send("GET", "/api/v1/laboratories", List.of(auth), null);
+            var headers = List.of(
+                    new String[]{"Authorization", "Bearer " + token},
+                    new String[]{"X-Forwarded-For", "198.51.100." + (1 + (i % 4))});
+            var response = send("GET", "/api/v1/laboratories", headers, null);
             assertEquals(200, response.status(), "read failed: " + response.body());
             durations.add(response.millis());
         }
@@ -137,7 +143,9 @@ class GatewayEdgePerformanceTest {
 
     @Test
     void telemetryIngestionThroughput() throws Exception {
-        var headers = List.of(new String[][]{{"X-Api-Key", INGESTION_API_KEY}});
+        var headers = List.of(
+                new String[]{"X-Api-Key", INGESTION_API_KEY},
+                new String[]{"X-Forwarded-For", "198.51.100.5"});
         var baseTimestamp = System.currentTimeMillis();
 
         for (int i = 0; i < 3; i++) {

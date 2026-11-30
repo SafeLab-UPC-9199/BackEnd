@@ -1,8 +1,11 @@
 package com.test.backend.iam.infrastructure.authorization.sfs.configuration;
 
+import com.test.backend.iam.application.internal.security.SessionAuditService;
 import com.test.backend.iam.infrastructure.authorization.sfs.pipeline.BearerAuthorizationRequestFilter;
+import com.test.backend.iam.infrastructure.authorization.sfs.pipeline.ForbiddenAccessDeniedHandler;
 import com.test.backend.iam.infrastructure.authorization.sfs.pipeline.UnauthorizedRequestHandlerEntryPoint;
 import com.test.backend.iam.infrastructure.tokens.jwt.BearerTokenService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -14,7 +17,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.cors.CorsConfiguration;
 
 import java.util.List;
@@ -24,24 +26,30 @@ import java.util.List;
 @EnableMethodSecurity
 public class WebSecurityConfiguration {
 
-    @Value("${cors.allowed-origins:http://localhost:4200}")
+    @Value("${cors.allowed-origins:http://localhost:*,https://*.onrender.com}")
     private List<String> allowedOrigins;
 
     private final UserDetailsService userDetailsService;
     private final BearerTokenService tokenService;
+    private final SessionAuditService sessionAuditService;
     private final UnauthorizedRequestHandlerEntryPoint unauthorizedRequestHandlerEntryPoint;
+    private final ForbiddenAccessDeniedHandler forbiddenAccessDeniedHandler;
 
     public WebSecurityConfiguration(UserDetailsService userDetailsService,
                                     BearerTokenService tokenService,
-                                    UnauthorizedRequestHandlerEntryPoint unauthorizedRequestHandlerEntryPoint) {
+                                    SessionAuditService sessionAuditService,
+                                    UnauthorizedRequestHandlerEntryPoint unauthorizedRequestHandlerEntryPoint,
+                                    ForbiddenAccessDeniedHandler forbiddenAccessDeniedHandler) {
         this.userDetailsService = userDetailsService;
         this.tokenService = tokenService;
+        this.sessionAuditService = sessionAuditService;
         this.unauthorizedRequestHandlerEntryPoint = unauthorizedRequestHandlerEntryPoint;
+        this.forbiddenAccessDeniedHandler = forbiddenAccessDeniedHandler;
     }
 
     @Bean
     public BearerAuthorizationRequestFilter authorizationRequestFilter() {
-        return new BearerAuthorizationRequestFilter(tokenService, userDetailsService);
+        return new BearerAuthorizationRequestFilter(tokenService, userDetailsService, sessionAuditService);
     }
 
     @Bean
@@ -62,7 +70,8 @@ public class WebSecurityConfiguration {
 
         http.csrf(csrfConfigurer -> csrfConfigurer.disable())
                 .exceptionHandling(exceptionHandlingConfigurer -> exceptionHandlingConfigurer
-                        .authenticationEntryPoint(unauthorizedRequestHandlerEntryPoint))
+                        .authenticationEntryPoint(unauthorizedRequestHandlerEntryPoint)
+                        .accessDeniedHandler(forbiddenAccessDeniedHandler))
                 .sessionManagement(customizer -> customizer.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorizeRequests -> authorizeRequests
                         .requestMatchers(
@@ -72,6 +81,8 @@ public class WebSecurityConfiguration {
                                 "/api/v1/authentication/resend-code",
                                 "/api/v1/system/status",
                                 "/api/v1/telemetry/ingestion",
+                                "/actuator/health/**",
+                                "/actuator/info",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",

@@ -266,6 +266,30 @@ class JwtAuthenticationGlobalFilterTest {
     }
 
     @Test
+    void sessionCheckCachesActiveSessionForFiveSeconds() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        ExchangeFunction exchangeFn = request -> {
+            calls.incrementAndGet();
+            return Mono.just(ClientResponse.create(HttpStatus.OK)
+                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                    .body("{\"active\":true}")
+                    .build());
+        };
+        var checkedFilter = new JwtAuthenticationGlobalFilter(
+                SECRET, "http://iam-test:8084", true, WebClient.builder().exchangeFunction(exchangeFn).build());
+
+        var jwt = token(JwtAuthenticationGlobalFilter.EXPECTED_ISSUER,
+                "user@upc.edu.pe", List.of("ROLE_USER"), 1L, null, "sess-cached");
+        checkedFilter.filter(MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/laboratories").header("Authorization", "Bearer " + jwt)), recordingChain()).block();
+        checkedFilter.filter(MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/laboratories").header("Authorization", "Bearer " + jwt)), recordingChain()).block();
+
+        assertEquals(1, calls.get());
+        assertTrue(chainCalled.get());
+    }
+
+    @Test
     void sessionCheckEnabledRejectsRevokedSessionWith401() {
         ExchangeFunction exchangeFn = request -> Mono.just(ClientResponse.create(HttpStatus.OK)
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)

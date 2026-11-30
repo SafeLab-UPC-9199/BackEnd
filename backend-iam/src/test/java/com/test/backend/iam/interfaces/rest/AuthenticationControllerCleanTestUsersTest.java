@@ -46,7 +46,7 @@ class AuthenticationControllerCleanTestUsersTest {
     void cleanTestUsersIsForbiddenForNonAdmin() {
         withRoles("ROLE_USER");
 
-        var response = controller.cleanTestUsers();
+        var response = controller.cleanTestUsers(new MockHttpServletRequest());
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         verifyNoInteractions(userCommandService);
@@ -56,7 +56,7 @@ class AuthenticationControllerCleanTestUsersTest {
     void cleanTestUsersWithoutGatewayHeadersIsForbidden() {
         withRoles(null);
 
-        assertEquals(HttpStatus.FORBIDDEN, controller.cleanTestUsers().getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.cleanTestUsers(new MockHttpServletRequest()).getStatusCode());
         verifyNoInteractions(userCommandService);
     }
 
@@ -64,7 +64,7 @@ class AuthenticationControllerCleanTestUsersTest {
     void adminCleanTestUsersRuns() {
         withRoles("ROLE_ADMIN");
 
-        var response = controller.cleanTestUsers();
+        var response = controller.cleanTestUsers(new MockHttpServletRequest());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         verify(userCommandService).handleCleanTestUsers();

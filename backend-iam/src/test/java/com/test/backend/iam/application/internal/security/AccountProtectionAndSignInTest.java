@@ -169,4 +169,25 @@ class AccountProtectionAndSignInTest {
         assertNotNull(okBody.token());
         verify(userSessionRepository, times(1)).save(any());
     }
+
+    @Test
+    void lockoutIsIsolatedByEmailAndIpAndConfirmRejectsWrongCodeWhenAlreadyConfirmed() {
+        var req = new MockHttpServletRequest();
+        req.setRemoteAddr("10.0.0.5");
+        for (int i = 0; i < 5; i++) {
+            accountProtectionService.recordFailedAttempt(null, "victim@safelab.com", "10.0.0.5");
+        }
+        assertThrows(AccountLockedException.class,
+                () -> accountProtectionService.checkNotLocked(null, "victim@safelab.com", "10.0.0.5"));
+        assertDoesNotThrow(() -> accountProtectionService.checkNotLocked(user, "operator@safelab.com", "10.0.0.5"));
+
+        var confirmRes = controller.confirmAccount(
+                new com.test.backend.iam.interfaces.rest.resources.ConfirmAccountResource("operator@safelab.com", "000000"),
+                req);
+        assertEquals(HttpStatus.BAD_REQUEST, confirmRes.getStatusCode());
+
+        var cmd = com.test.backend.iam.interfaces.rest.transform.SignUpCommandFromResourceAssembler.toCommandFromResource(
+                new com.test.backend.iam.interfaces.rest.resources.SignUpResource("new@safelab.com", "Pass123!", "New", List.of("ROLE_ADMIN")));
+        assertEquals(List.of(Roles.ROLE_USER), cmd.roles());
+    }
 }

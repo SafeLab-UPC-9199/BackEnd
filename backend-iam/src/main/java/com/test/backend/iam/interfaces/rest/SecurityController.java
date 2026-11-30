@@ -9,6 +9,12 @@ import com.test.backend.iam.domain.model.aggregates.User;
 import com.test.backend.iam.infrastructure.persistence.jpa.repositories.UserRepository;
 import com.test.backend.iam.infrastructure.tokens.jwt.BearerTokenService;
 import com.test.backend.shared.infrastructure.security.RequestIdentity;
+import com.test.backend.shared.interfaces.rest.resources.ApiErrorResource;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -17,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,10 +59,17 @@ public class SecurityController {
     }
 
     @GetMapping("/status")
-    public ResponseEntity<?> getStatus() {
+    @Operation(summary = "Get security status", description = "Returns 2FA, password expiration and lockout status")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Security status returned"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "429", description = "Too many requests", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "500", description = "Internal server error", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> getStatus(HttpServletRequest httpRequest) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(httpRequest);
         }
         var user = userOpt.get();
         boolean passwordExpired = accountProtectionService.isAtRisk(user);
@@ -73,10 +87,16 @@ public class SecurityController {
     }
 
     @PostMapping("/2fa/setup")
-    public ResponseEntity<?> setupTwoFactor() {
+    @Operation(summary = "Setup 2FA", description = "Generates a TOTP secret and otpauth URI")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "2FA secret generated"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "500", description = "Internal server error", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> setupTwoFactor(HttpServletRequest httpRequest) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(httpRequest);
         }
         var user = userOpt.get();
         String secret = twoFactorService.generateSecret();
@@ -87,16 +107,21 @@ public class SecurityController {
     }
 
     @PostMapping("/2fa/enable")
-    public ResponseEntity<?> enableTwoFactor(@RequestBody CodeRequest request) {
+    @Operation(summary = "Enable 2FA", description = "Verifies TOTP code and enables 2FA")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "2FA enabled"),
+            @ApiResponse(responseCode = "400", description = "Invalid verification code", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> enableTwoFactor(@RequestBody CodeRequest request, HttpServletRequest httpRequest) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(httpRequest);
         }
         var user = userOpt.get();
         if (user.getTwoFactorSecret() == null || request == null
                 || !twoFactorService.verifyTotp(user.getTwoFactorSecret(), request.code())) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Invalid verification code"));
+            return apiError(HttpStatus.BAD_REQUEST, "Invalid verification code", httpRequest);
         }
         List<String> backupCodes = twoFactorService.generateBackupCodes();
         user.setTwoFactorEnabled(true);
@@ -106,28 +131,31 @@ public class SecurityController {
     }
 
     @PostMapping("/2fa/disable")
-    public ResponseEntity<?> disableTwoFactor(@RequestBody DisableTwoFactorRequest request) {
+    @Operation(summary = "Disable 2FA", description = "Disables 2FA using password or verification code")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "2FA disabled"),
+            @ApiResponse(responseCode = "400", description = "Missing or invalid password/code", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> disableTwoFactor(@RequestBody DisableTwoFactorRequest request, HttpServletRequest httpRequest) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(httpRequest);
         }
         var user = userOpt.get();
         boolean hasPassword = request != null && request.password() != null && !request.password().isBlank();
         boolean hasCode = request != null && request.code() != null && !request.code().isBlank();
         if (!hasPassword && !hasCode) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Password or verification code is required"));
+            return apiError(HttpStatus.BAD_REQUEST, "Password or verification code is required", httpRequest);
         }
         if (hasPassword && !hashingService.matches(request.password(), user.getPassword())) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Invalid password"));
+            return apiError(HttpStatus.BAD_REQUEST, "Invalid password", httpRequest);
         }
         if (hasCode && user.isTwoFactorEnabled()) {
             boolean validTotp = twoFactorService.verifyTotp(user.getTwoFactorSecret(), request.code());
             boolean validBackup = !validTotp && twoFactorService.verifyAndConsumeBackupCode(user, request.code());
             if (!validTotp && !validBackup) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("message", "Invalid verification code"));
+                return apiError(HttpStatus.BAD_REQUEST, "Invalid verification code", httpRequest);
             }
         }
         user.setTwoFactorEnabled(false);
@@ -138,15 +166,20 @@ public class SecurityController {
     }
 
     @PostMapping("/2fa/backup-codes")
-    public ResponseEntity<?> regenerateBackupCodes() {
+    @Operation(summary = "Regenerate backup codes", description = "Generates new 2FA backup codes")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Backup codes regenerated"),
+            @ApiResponse(responseCode = "400", description = "2FA is not enabled", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> regenerateBackupCodes(HttpServletRequest httpRequest) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(httpRequest);
         }
         var user = userOpt.get();
         if (!user.isTwoFactorEnabled()) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Two-factor authentication is not enabled"));
+            return apiError(HttpStatus.BAD_REQUEST, "Two-factor authentication is not enabled", httpRequest);
         }
         List<String> backupCodes = twoFactorService.generateBackupCodes();
         user.setBackupCodesHash(twoFactorService.hashBackupCodes(backupCodes));
@@ -155,10 +188,15 @@ public class SecurityController {
     }
 
     @GetMapping("/sessions")
+    @Operation(summary = "List active sessions", description = "Returns non-revoked active sessions for the current user")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Active sessions listed"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
     public ResponseEntity<?> listSessions(HttpServletRequest request) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(request);
         }
         String currentSessionId = resolveCurrentSessionId(request);
         var sessions = sessionAuditService.listActiveSessions(userOpt.get().getId()).stream()
@@ -178,15 +216,21 @@ public class SecurityController {
     }
 
     @DeleteMapping("/sessions/{sessionId}")
-    public ResponseEntity<Void> revokeSession(@PathVariable String sessionId, HttpServletRequest request) {
+    @Operation(summary = "Revoke session", description = "Remotely revokes an active session")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Session revoked"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class))),
+            @ApiResponse(responseCode = "404", description = "Session not found", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResource.class)))
+    })
+    public ResponseEntity<?> revokeSession(@PathVariable String sessionId, HttpServletRequest request) {
         var userOpt = resolveCurrentUser();
         if (userOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return unauthorized(request);
         }
         var user = userOpt.get();
         var revokedOpt = sessionAuditService.revokeSession(sessionId, user.getId());
         if (revokedOpt.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return apiError(HttpStatus.NOT_FOUND, "Session not found", request);
         }
         var session = revokedOpt.get();
         Long organizationId = RequestIdentity.currentWorkspaceId().orElse(session.getOrganizationId());
@@ -202,6 +246,16 @@ public class SecurityController {
     @GetMapping("/sessions/{sessionId}/active")
     public ResponseEntity<Map<String, Boolean>> isSessionActive(@PathVariable String sessionId) {
         return ResponseEntity.ok(Map.of("active", sessionAuditService.isSessionActive(sessionId)));
+    }
+
+    private static ResponseEntity<ApiErrorResource> unauthorized(HttpServletRequest request) {
+        return apiError(HttpStatus.UNAUTHORIZED, "Unauthorized", request);
+    }
+
+    private static ResponseEntity<ApiErrorResource> apiError(HttpStatus status, String message, HttpServletRequest request) {
+        String path = request != null ? request.getRequestURI() : "";
+        return ResponseEntity.status(status)
+                .body(new ApiErrorResource(status.value(), status.getReasonPhrase(), message, path, Instant.now()));
     }
 
     private Optional<User> resolveCurrentUser() {

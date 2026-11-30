@@ -23,23 +23,35 @@ class RateLimitingFilterTest {
     @Test
     @DisplayName("returns 429 only after 60 requests per minute to the ingestion endpoint (AAA)")
     void doFilter_ShouldReturn429_AfterLimitExceeded() throws Exception {
-        // Arrange & Act: first 60 requests pass, the 61st is throttled
         for (int i = 0; i < 60; i++) {
             assertEquals(200, run("/api/v1/telemetry/ingestion").getStatus());
         }
-
-        // Assert
-        assertEquals(429, run("/api/v1/telemetry/ingestion").getStatus());
+        var blocked = run("/api/v1/telemetry/ingestion");
+        assertEquals(429, blocked.getStatus());
+        assertTrue(blocked.getContentAsString().contains("\"status\":429"));
     }
 
     @Test
-    @DisplayName("does not rate-limit other endpoints (AAA)")
-    void doFilter_ShouldIgnoreOtherPaths() throws Exception {
-        // Act & Assert
-        for (int i = 0; i < 100; i++) {
-            assertEquals(200, run("/api/v1/auth/login").getStatus());
+    @DisplayName("enforces per-IP limit across /api/** and excludes /actuator/** and /swagger/**")
+    void doFilter_ShouldRateLimitApiAndExcludeDocsAndActuator() throws Exception {
+        var tightFilter = new RateLimitingFilter(2, 2);
+        assertEquals(200, runWithFilter(tightFilter, "/api/v1/authentication/sign-in").getStatus());
+        assertEquals(200, runWithFilter(tightFilter, "/api/v1/authentication/sign-in").getStatus());
+        var limited = runWithFilter(tightFilter, "/api/v1/authentication/sign-in");
+        assertEquals(429, limited.getStatus());
+        assertTrue(limited.getContentAsString().contains("\"error\":\"Too Many Requests\""));
+
+        for (int i = 0; i < 5; i++) {
+            assertEquals(200, runWithFilter(tightFilter, "/actuator/health").getStatus());
+            assertEquals(200, runWithFilter(tightFilter, "/swagger/index.html").getStatus());
+            assertEquals(200, runWithFilter(tightFilter, "/v3/api-docs").getStatus());
         }
-        // Substring lookalike paths must not be throttled either
-        assertEquals(200, run("/api/v1/telemetry/ingestion-backup").getStatus());
+    }
+
+    private MockHttpServletResponse runWithFilter(RateLimitingFilter target, String uri) throws Exception {
+        var request = new MockHttpServletRequest("GET", uri);
+        var response = new MockHttpServletResponse();
+        target.doFilter(request, response, new MockFilterChain());
+        return response;
     }
 }

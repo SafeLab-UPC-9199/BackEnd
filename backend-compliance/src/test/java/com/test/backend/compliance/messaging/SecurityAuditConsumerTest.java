@@ -93,6 +93,19 @@ class SecurityAuditConsumerTest {
         verifyNoInteractions(processedEventRepository, auditTrailRepository);
     }
 
+    @Test
+    void rejectsUnsupportedSchemaVersion() {
+        var props = new MessageProperties();
+        props.setMessageId("amqp-msg-v2");
+        props.setReceivedRoutingKey("security.login.failed");
+        props.setContentType("application/json");
+        props.setHeader("x-schema-version", "2.0");
+        var msg = new Message(LOGIN_EVENT.getBytes(StandardCharsets.UTF_8), props);
+
+        assertThrows(IllegalStateException.class, () -> consumer.onMessage(msg));
+        verifyNoInteractions(processedEventRepository, auditTrailRepository);
+    }
+
     private Message message(String messageId, String routingKey, String body) {
         var props = new MessageProperties();
         props.setMessageId(messageId);

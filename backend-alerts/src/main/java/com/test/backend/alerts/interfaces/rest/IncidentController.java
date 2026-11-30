@@ -24,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 
 @Tag(name = "Incidents", description = "Incident Management and Response API")
 @RestController
@@ -63,9 +64,9 @@ public class IncidentController {
     })
     public ResponseEntity<IncidentResource> getIncidentById(@PathVariable Long id) {
         var query = new GetIncidentByIdQuery(id);
-        var result = incidentQueryService.handle(query);
-        return result.map(incident -> ResponseEntity.ok(IncidentResourceFromEntityAssembler.toResourceFromEntity(incident)))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        return incidentQueryService.handle(query)
+                .map(incident -> ResponseEntity.ok(IncidentResourceFromEntityAssembler.toResourceFromEntity(incident)))
+                .orElseThrow(() -> new NoSuchElementException("Incident not found"));
     }
 
     @PostMapping

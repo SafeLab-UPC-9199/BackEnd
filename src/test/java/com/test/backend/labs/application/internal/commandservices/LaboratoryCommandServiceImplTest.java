@@ -1,5 +1,7 @@
 package com.test.backend.labs.application.internal.commandservices;
 
+import com.test.backend.automation.domain.model.aggregates.UserProfile;
+import com.test.backend.automation.domain.model.entities.LabUserAccess;
 import com.test.backend.labs.domain.model.aggregates.Laboratory;
 import com.test.backend.labs.domain.model.aggregates.Workspace;
 import com.test.backend.labs.domain.model.commands.CreateLaboratoryCommand;
@@ -46,9 +48,8 @@ class LaboratoryCommandServiceImplTest {
     private LaboratoryCommandServiceImpl service;
 
     @Test
-    @DisplayName("handle(CreateLaboratoryCommand) should create and save laboratory when data is valid (AAA)")
-    void handle_CreateLaboratory_ShouldPersistAndReturnLaboratory_WhenValid() {
-        // Arrange
+    @DisplayName("handle(CreateLaboratoryCommand) persists lab and grants LabUserAccess to creator")
+    void handle_CreateLaboratory_ShouldPersistAndGrantAccess_WhenValid() {
         var command = new CreateLaboratoryCommand(
                 "Bio-Safety Lab",
                 "Biohazard Level 3",
@@ -67,27 +68,26 @@ class LaboratoryCommandServiceImplTest {
                 null
         );
 
+        var profile = new UserProfile();
+        profile.setEmail("creator@safelab.test");
         when(laboratoryRepository.findByLabCode("LAB-BSL-01")).thenReturn(Optional.empty());
         when(currentWorkspaceService.getCurrentWorkspaceId()).thenReturn(Optional.of(1L));
-        var workspace = new Workspace();
-        when(workspaceRepository.findById(1L)).thenReturn(Optional.of(workspace));
+        when(currentWorkspaceService.getCurrentUserProfile()).thenReturn(Optional.of(profile));
+        when(workspaceRepository.findById(1L)).thenReturn(Optional.of(new Workspace()));
         when(laboratoryRepository.save(any(Laboratory.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // Act
         Optional<Laboratory> result = service.handle(command);
 
-        // Assert
         assertTrue(result.isPresent());
         assertEquals("Bio-Safety Lab", result.get().getName());
         assertEquals("LAB-BSL-01", result.get().getLabCode());
-        verify(laboratoryRepository).findByLabCode("LAB-BSL-01");
         verify(laboratoryRepository).save(any(Laboratory.class));
+        verify(entityManager).persist(any(LabUserAccess.class));
     }
 
     @Test
-    @DisplayName("handle(CreateLaboratoryCommand) should throw exception when labCode already exists (AAA)")
+    @DisplayName("handle(CreateLaboratoryCommand) should throw exception when labCode already exists")
     void handle_CreateLaboratory_ShouldThrowException_WhenLabCodeExists() {
-        // Arrange
         var command = new CreateLaboratoryCommand(
                 "Bio-Safety Lab",
                 "Biohazard Level 3",
@@ -108,16 +108,13 @@ class LaboratoryCommandServiceImplTest {
 
         when(laboratoryRepository.findByLabCode("LAB-BSL-01")).thenReturn(Optional.of(new Laboratory()));
 
-        // Act & Assert
         assertThrows(IllegalArgumentException.class, () -> service.handle(command));
-        verify(laboratoryRepository).findByLabCode("LAB-BSL-01");
         verify(laboratoryRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("handle(DeleteLaboratoryCommand) should delete laboratory and related data when found (AAA)")
+    @DisplayName("handle(DeleteLaboratoryCommand) should delete laboratory and related data when found")
     void handle_DeleteLaboratory_ShouldInvokeRepositoryDelete_WhenExists() {
-        // Arrange
         var command = new DeleteLaboratoryCommand(10L);
         when(currentWorkspaceService.getCurrentWorkspaceId()).thenReturn(Optional.of(1L));
         var laboratory = new Laboratory();
@@ -126,10 +123,8 @@ class LaboratoryCommandServiceImplTest {
         when(entityManager.createNativeQuery(anyString())).thenReturn(queryMock);
         when(queryMock.setParameter(anyInt(), any())).thenReturn(queryMock);
 
-        // Act
         service.handle(command);
 
-        // Assert
         verify(laboratoryRepository).findByIdAndWorkspaceId(10L, 1L);
         verify(laboratoryRepository).delete(laboratory);
     }

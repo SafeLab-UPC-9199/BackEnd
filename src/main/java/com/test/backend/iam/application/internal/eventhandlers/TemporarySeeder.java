@@ -29,6 +29,7 @@ import com.test.backend.iam.domain.model.queries.GetUserByEmailQuery;
 import com.test.backend.iam.domain.model.valueobjects.Roles;
 import com.test.backend.iam.domain.services.UserCommandService;
 import com.test.backend.iam.domain.services.UserQueryService;
+import com.test.backend.iam.infrastructure.persistence.jpa.repositories.IamRoleRepository;
 import com.test.backend.iam.infrastructure.persistence.jpa.repositories.UserRepository;
 import com.test.backend.labs.domain.model.aggregates.Workspace;
 import com.test.backend.labs.infrastructure.persistence.jpa.repositories.WorkspaceRepository;
@@ -62,6 +63,7 @@ public class TemporarySeeder implements CommandLineRunner {
     private final UserCommandService userCommandService;
     private final UserQueryService userQueryService;
     private final UserRepository userRepository;
+    private final IamRoleRepository iamRoleRepository;
     private final UserProfileRepository userProfileRepository;
     private final RoleRepository automationRoleRepository;
     private final GeneralSettingRepository generalSettingRepository;
@@ -81,6 +83,7 @@ public class TemporarySeeder implements CommandLineRunner {
     public TemporarySeeder(UserCommandService userCommandService,
                            UserQueryService userQueryService,
                            UserRepository userRepository,
+                           IamRoleRepository iamRoleRepository,
                            UserProfileRepository userProfileRepository,
                            RoleRepository automationRoleRepository,
                            GeneralSettingRepository generalSettingRepository,
@@ -99,6 +102,7 @@ public class TemporarySeeder implements CommandLineRunner {
         this.userCommandService = userCommandService;
         this.userQueryService = userQueryService;
         this.userRepository = userRepository;
+        this.iamRoleRepository = iamRoleRepository;
         this.userProfileRepository = userProfileRepository;
         this.automationRoleRepository = automationRoleRepository;
         this.generalSettingRepository = generalSettingRepository;
@@ -129,20 +133,26 @@ public class TemporarySeeder implements CommandLineRunner {
             var signUpCommand = new SignUpCommand(
                     userEmail,
                     "admin123",
-                    "SafeLab Operator",
-                    List.of(Roles.ROLE_USER) // Regular User role
+                    "SafeLab Administrator",
+                    List.of(Roles.ROLE_ADMIN)
             );
             userCommandService.handle(signUpCommand);
             logger.info("IAM User created: {} / admin123", userEmail);
         } else {
             logger.info("IAM User already exists. Skipping IAM registration.");
-            // Ensure the default user is confirmed/verified
             var user = existingUser.get();
+            boolean updated = false;
             if (!user.isConfirmed()) {
                 user.setConfirmed(true);
                 user.setConfirmationCode(null);
+                updated = true;
+            }
+            if (user.getRoles().stream().noneMatch(r -> r.getName() == Roles.ROLE_ADMIN)) {
+                iamRoleRepository.findByName(Roles.ROLE_ADMIN).ifPresent(role -> user.getRoles().add(role));
+                updated = true;
+            }
+            if (updated) {
                 userRepository.save(user);
-                logger.info("IAM User admin@safelab.com existed but was not confirmed. Forced confirmation to true.");
             }
         }
 
@@ -164,15 +174,15 @@ public class TemporarySeeder implements CommandLineRunner {
         final Workspace workspace = tempWorkspace;
 
         // 3. Fetch or Create Automation Role
-        var operatorRole = automationRoleRepository.findByName("Operator")
+        var adminRole = automationRoleRepository.findByName("Administrator")
                 .orElseGet(() -> {
                     var role = new com.test.backend.automation.domain.model.entities.Role();
-                    role.setName("Operator");
-                    role.setDescription("Operator role");
+                    role.setName("Administrator");
+                    role.setDescription("Administrator role");
                     return automationRoleRepository.save(role);
                 });
 
-        // 4. Bind Profile with Operator role and access tier
+        // 4. Bind Profile with Administrator role and access tier
         UserProfile profile = userProfileRepository.findByEmail(userEmail)
                 .orElseGet(() -> {
                     var p = new UserProfile();
@@ -181,30 +191,32 @@ public class TemporarySeeder implements CommandLineRunner {
                     return p;
                 });
 
-        profile.setRole(operatorRole);
-        profile.setFullName("SafeLab Operator");
-        profile.setProfessionalTitle("Lab Operator");
+        profile.setRole(adminRole);
+        profile.setFullName("SafeLab Administrator");
+        profile.setProfessionalTitle("Lab Administrator");
         profile.setEmployeeId("EMP-00001");
         profile.setSystemState("Active");
-        profile.setAccessTier("Tier 2");
+        profile.setAccessTier("Tier 1");
         profile.setDefaultStartShift("08:00 AM");
         profile.setShiftDuration("8 Hours");
         profile.setAutoGenerateShiftReport(false);
         profile.setWorkspaceId(workspace.getId());
         profile = userProfileRepository.save(profile);
-        logger.info("UserProfile synchronized and set to Operator role.");
+        logger.info("UserProfile synchronized and set to Administrator role.");
 
         // 5. Workspace Access Setup
         final UserProfile finalProfile = profile;
         final Workspace finalWorkspace = workspace;
-        userWorkspaceAccessRepository.findByUserProfileEmailAndWorkspaceId(userEmail, workspace.getId())
+        var workspaceAccess = userWorkspaceAccessRepository
+                .findByUserProfileEmailAndWorkspaceId(userEmail, workspace.getId())
                 .orElseGet(() -> {
                     var access = new UserWorkspaceAccess();
                     access.setUserProfile(finalProfile);
                     access.setWorkspace(finalWorkspace);
-                    access.setRole(operatorRole);
-                    return userWorkspaceAccessRepository.save(access);
+                    return access;
                 });
+        workspaceAccess.setRole(adminRole);
+        userWorkspaceAccessRepository.save(workspaceAccess);
 
         // 6. Seed General Settings
         if (generalSettingRepository.count() == 0) {

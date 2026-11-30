@@ -1,0 +1,55 @@
+package com.test.backend.iam.infrastructure.email.resend;
+
+import com.resend.services.emails.model.CreateEmailOptions;
+import com.resend.services.emails.model.CreateEmailResponse;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mail.javamail.JavaMailSender;
+
+import java.util.Properties;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class ResendEmailServiceImplTest {
+
+    @Test
+    void usesSmtpWhenConfigured() throws Exception {
+        ResendClient resendClient = mock(ResendClient.class);
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage(Session.getInstance(new Properties())));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(mailSender);
+
+        var service = new ResendEmailServiceImpl(
+                resendClient, provider, "noreply@safelab.io", "smtp.gmail.com", "user@gmail.com", "onboarding@resend.dev");
+        service.sendVerificationEmail("dest@example.com", "User", "123456");
+
+        verify(mailSender).send(any(MimeMessage.class));
+        verifyNoInteractions(resendClient);
+    }
+
+    @Test
+    void fallsBackToResendWithConfiguredFromEmail() throws Exception {
+        ResendClient resendClient = mock(ResendClient.class);
+        when(resendClient.send(any())).thenReturn(new CreateEmailResponse());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(null);
+
+        var service = new ResendEmailServiceImpl(
+                resendClient, provider, "", "", "", "alerts@verified.example.com");
+        service.sendVerificationEmail("dest@example.com", "User", "654321");
+
+        var captor = ArgumentCaptor.forClass(CreateEmailOptions.class);
+        verify(resendClient).send(captor.capture());
+        assertEquals("alerts@verified.example.com", captor.getValue().getFrom());
+        assertTrue(captor.getValue().getTo().contains("dest@example.com"));
+    }
+}

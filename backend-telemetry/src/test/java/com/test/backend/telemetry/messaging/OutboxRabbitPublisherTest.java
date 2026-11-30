@@ -60,6 +60,7 @@ class OutboxRabbitPublisherTest {
         assertEquals("application/json", sent.getMessageProperties().getContentType());
         // Persistent delivery + durable queue = messages survive a broker restart.
         assertEquals(MessageDeliveryMode.PERSISTENT, sent.getMessageProperties().getDeliveryMode());
+        assertEquals("1.0", sent.getMessageProperties().getHeader("x-schema-version"));
         assertArrayEquals("{\"readingId\":42,\"metricKey\":\"temperature\"}".getBytes(StandardCharsets.UTF_8),
                 sent.getBody());
     }

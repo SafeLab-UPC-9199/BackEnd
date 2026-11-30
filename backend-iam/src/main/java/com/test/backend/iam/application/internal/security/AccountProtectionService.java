@@ -27,9 +27,14 @@ public class AccountProtectionService {
     }
 
     public void checkNotLocked(User user, String ipAddress) {
+        checkNotLocked(user, user != null ? user.getEmail() : null, ipAddress);
+    }
+
+    public void checkNotLocked(User user, String email, String ipAddress) {
         Instant now = Instant.now();
-        if (ipAddress != null && !ipAddress.isBlank()) {
-            IpAttemptState state = ipAttempts.get(ipAddress);
+        String key = attemptKey(email, ipAddress);
+        if (key != null) {
+            IpAttemptState state = ipAttempts.get(key);
             if (state != null && state.lockedUntil != null && state.lockedUntil.isAfter(now)) {
                 throw new AccountLockedException("Too many failed login attempts from this IP", state.lockedUntil);
             }
@@ -40,6 +45,10 @@ public class AccountProtectionService {
     }
 
     public void recordFailedAttempt(User user, String ipAddress) {
+        recordFailedAttempt(user, user != null ? user.getEmail() : null, ipAddress);
+    }
+
+    public void recordFailedAttempt(User user, String email, String ipAddress) {
         Instant now = Instant.now();
         if (user != null) {
             if (user.getLockedUntil() != null && !user.getLockedUntil().isAfter(now)) {
@@ -53,8 +62,9 @@ public class AccountProtectionService {
             }
             userRepository.save(user);
         }
-        if (ipAddress != null && !ipAddress.isBlank()) {
-            ipAttempts.compute(ipAddress, (key, existing) -> {
+        String key = attemptKey(email, ipAddress);
+        if (key != null) {
+            ipAttempts.compute(key, (k, existing) -> {
                 IpAttemptState state = (existing == null || (existing.lockedUntil != null && !existing.lockedUntil.isAfter(now)))
                         ? new IpAttemptState()
                         : existing;
@@ -68,13 +78,18 @@ public class AccountProtectionService {
     }
 
     public void resetFailedAttempts(User user, String ipAddress) {
+        resetFailedAttempts(user, user != null ? user.getEmail() : null, ipAddress);
+    }
+
+    public void resetFailedAttempts(User user, String email, String ipAddress) {
         if (user != null && (user.getFailedAttempts() > 0 || user.getLockedUntil() != null)) {
             user.setFailedAttempts(0);
             user.setLockedUntil(null);
             userRepository.save(user);
         }
-        if (ipAddress != null && !ipAddress.isBlank()) {
-            ipAttempts.remove(ipAddress);
+        String key = attemptKey(email, ipAddress);
+        if (key != null) {
+            ipAttempts.remove(key);
         }
     }
 
@@ -84,6 +99,14 @@ public class AccountProtectionService {
 
     public int getPasswordMaxAgeDays() {
         return passwordMaxAgeDays;
+    }
+
+    private static String attemptKey(String email, String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank()) {
+            return null;
+        }
+        String normalizedEmail = email == null ? "" : email.trim().toLowerCase();
+        return normalizedEmail + "|" + ipAddress.trim();
     }
 
     private static final class IpAttemptState {

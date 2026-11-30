@@ -73,6 +73,8 @@ public class WebSecurityConfiguration {
                                 "/api/v1/security/sessions/*/active",
                                 "/api/v1/system/status",
                                 "/api/v1/telemetry/ingestion",
+                                "/actuator/health/**",
+                                "/actuator/info",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",

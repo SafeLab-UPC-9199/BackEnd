@@ -82,10 +82,10 @@ public class UserCommandServiceImpl implements UserCommandService {
                 ? command.ipAddress()
                 : "unknown";
         var userOpt = userRepository.findByEmail(command.email());
-        accountProtectionService.checkNotLocked(userOpt.orElse(null), ipAddress);
+        accountProtectionService.checkNotLocked(userOpt.orElse(null), command.email(), ipAddress);
 
         if (userOpt.isEmpty()) {
-            accountProtectionService.recordFailedAttempt(null, ipAddress);
+            accountProtectionService.recordFailedAttempt(null, command.email(), ipAddress);
             securityEventPublisher.publishLoginFailed(command.email(), null, ipAddress, "Account not found");
             return Optional.empty();
         }
@@ -94,7 +94,7 @@ public class UserCommandServiceImpl implements UserCommandService {
         Long workspaceId = resolveWorkspaceId(user.getEmail());
 
         if (!hashingService.matches(command.password(), user.getPassword())) {
-            accountProtectionService.recordFailedAttempt(user, ipAddress);
+            accountProtectionService.recordFailedAttempt(user, command.email(), ipAddress);
             securityEventPublisher.publishLoginFailed(user.getEmail(), workspaceId, ipAddress, "Invalid password");
             return Optional.empty();
         }
@@ -116,7 +116,7 @@ public class UserCommandServiceImpl implements UserCommandService {
             boolean backupValid = !totpValid && hasBackup
                     && twoFactorService.verifyAndConsumeBackupCode(user, command.backupCode());
             if (!totpValid && !backupValid) {
-                accountProtectionService.recordFailedAttempt(user, ipAddress);
+                accountProtectionService.recordFailedAttempt(user, command.email(), ipAddress);
                 securityEventPublisher.publish2faFailed(user.getEmail(), workspaceId, ipAddress, "Invalid 2FA code");
                 throw new InvalidTwoFactorCodeException("Invalid two-factor authentication code");
             }
@@ -125,7 +125,7 @@ public class UserCommandServiceImpl implements UserCommandService {
             }
         }
 
-        accountProtectionService.resetFailedAttempts(user, ipAddress);
+        accountProtectionService.resetFailedAttempts(user, command.email(), ipAddress);
         var session = sessionAuditService.createSession(
                 user, workspaceId, ipAddress, command.userAgent(), command.location());
         var roles = user.getRoles().stream().map(Role::getStringName).toList();
@@ -156,11 +156,7 @@ public class UserCommandServiceImpl implements UserCommandService {
         }
 
         var roles = new ArrayList<Role>();
-        if (command.roles() == null || command.roles().isEmpty()) {
-            roleRepository.findByName(Roles.ROLE_USER).ifPresent(roles::add);
-        } else {
-            command.roles().forEach(roleName -> roleRepository.findByName(roleName).ifPresent(roles::add));
-        }
+        roleRepository.findByName(Roles.ROLE_USER).ifPresent(roles::add);
 
         var user = new User(
                 command.email(),
@@ -191,16 +187,13 @@ public class UserCommandServiceImpl implements UserCommandService {
             return false;
         }
         var user = userOptional.get();
-        if (user.isConfirmed()) {
-            return true;
+        if (user.isConfirmed() || user.getConfirmationCode() == null || !user.getConfirmationCode().equals(command.code())) {
+            return false;
         }
-        if (user.getConfirmationCode() != null && user.getConfirmationCode().equals(command.code())) {
-            user.setConfirmed(true);
-            user.setConfirmationCode(null);
-            userRepository.save(user);
-            return true;
-        }
-        return false;
+        user.setConfirmed(true);
+        user.setConfirmationCode(null);
+        userRepository.save(user);
+        return true;
     }
 
     @Override

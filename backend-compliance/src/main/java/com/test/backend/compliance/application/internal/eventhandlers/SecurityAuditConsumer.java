@@ -35,6 +35,7 @@ public class SecurityAuditConsumer {
     @RabbitListener(queues = MqTopology.SECURITY_AUDIT_QUEUE)
     @Transactional
     public void onMessage(Message message) {
+        validateSchemaVersion(message);
         var event = deserialize(message);
         var eventId = firstNonBlank(event.eventId(), message.getMessageProperties().getMessageId(), "unkeyed-" + UUID.randomUUID());
         if (processedEventRepository.existsByEventId(eventId)) {
@@ -58,6 +59,13 @@ public class SecurityAuditConsumer {
                 event.ipAddress(),
                 truncate(event.details(), 1000)
         ));
+    }
+
+    private static void validateSchemaVersion(Message message) {
+        Object version = message.getMessageProperties().getHeader("x-schema-version");
+        if (version != null && !version.toString().isBlank() && !"1.0".equals(version.toString().trim())) {
+            throw new IllegalStateException("Unsupported schema version: " + version);
+        }
     }
 
     private SecurityAuditPayload deserialize(Message message) {

@@ -89,7 +89,8 @@ class SessionAuditAndSecurityControllerTest {
 
     @Test
     void enablesAndDisablesTwoFactorViaEndpoints() {
-        var setupRes = controller.setupTwoFactor();
+        var req = new MockHttpServletRequest();
+        var setupRes = controller.setupTwoFactor(req);
         assertEquals(HttpStatus.OK, setupRes.getStatusCode());
         @SuppressWarnings("unchecked")
         var setupBody = (Map<String, Object>) setupRes.getBody();
@@ -97,7 +98,7 @@ class SessionAuditAndSecurityControllerTest {
         assertTrue(((String) setupBody.get("otpauthUri")).contains("SafeLab:sec@safelab.com"));
 
         String code = twoFactorService.generateTotp(secret, Instant.now().getEpochSecond() / 30L);
-        var enableRes = controller.enableTwoFactor(new SecurityController.CodeRequest(code));
+        var enableRes = controller.enableTwoFactor(new SecurityController.CodeRequest(code), req);
         assertEquals(HttpStatus.OK, enableRes.getStatusCode());
         @SuppressWarnings("unchecked")
         var enableBody = (Map<String, Object>) enableRes.getBody();
@@ -105,19 +106,19 @@ class SessionAuditAndSecurityControllerTest {
         assertEquals(8, ((List<?>) enableBody.get("backupCodes")).size());
         assertTrue(user.isTwoFactorEnabled());
 
-        var badPasswordRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest("WrongPass", null));
+        var badPasswordRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest("WrongPass", null), req);
         assertEquals(HttpStatus.BAD_REQUEST, badPasswordRes.getStatusCode());
-        var missingBothRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest(null, null));
+        var missingBothRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest(null, null), req);
         assertEquals(HttpStatus.BAD_REQUEST, missingBothRes.getStatusCode());
 
-        var disableWithCodeRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest(null, code));
+        var disableWithCodeRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest(null, code), req);
         assertEquals(HttpStatus.OK, disableWithCodeRes.getStatusCode());
         assertFalse(user.isTwoFactorEnabled());
 
         user.setTwoFactorSecret(secret);
         controller.enableTwoFactor(new SecurityController.CodeRequest(
-                twoFactorService.generateTotp(secret, Instant.now().getEpochSecond() / 30L)));
-        var disableWithPasswordRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest("Pass123!", null));
+                twoFactorService.generateTotp(secret, Instant.now().getEpochSecond() / 30L)), req);
+        var disableWithPasswordRes = controller.disableTwoFactor(new SecurityController.DisableTwoFactorRequest("Pass123!", null), req);
         assertEquals(HttpStatus.OK, disableWithPasswordRes.getStatusCode());
         assertFalse(user.isTwoFactorEnabled());
     }
@@ -167,6 +168,7 @@ class SessionAuditAndSecurityControllerTest {
                 msgCaptor.capture());
         assertEquals(secEvent.getEventId(), msgCaptor.getValue().getMessageProperties().getMessageId());
         assertEquals(MessageDeliveryMode.PERSISTENT, msgCaptor.getValue().getMessageProperties().getDeliveryMode());
+        assertEquals("1.0", msgCaptor.getValue().getMessageProperties().getHeader("x-schema-version"));
 
         bridge.onOutboxEvent(new SharedEventOutbox("TemperatureReadingRecorded", "SensorReading", "1", "{}", null));
         verifyNoMoreInteractions(rabbitTemplate);

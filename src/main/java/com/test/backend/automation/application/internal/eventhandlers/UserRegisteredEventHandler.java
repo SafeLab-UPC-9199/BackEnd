@@ -53,7 +53,7 @@ public class UserRegisteredEventHandler {
         Long workspaceId = newWorkspace.getId();
         logger.info("Created new Workspace with ID: {} for user: {}", workspaceId, event.email());
 
-        String roleName = "Administrator";
+        String roleName = "Operator";
         Role role = roleRepository.findByName(roleName)
                 .orElseGet(() -> {
                     var newRole = new Role();
@@ -62,8 +62,7 @@ public class UserRegisteredEventHandler {
                     return roleRepository.save(newRole);
                 });
 
-        // Determine access tier based on role
-        String accessTier = "Tier 1"; // Administrator is always Tier 1
+        String accessTier = "Tier 2";
         String employeeId = "EMP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
 
         UserProfile profile = new UserProfile();

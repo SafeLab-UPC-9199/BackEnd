@@ -1,8 +1,10 @@
 package com.test.backend.telemetry.interfaces.rest;
 
+import com.test.backend.shared.application.CurrentWorkspaceService;
+import com.test.backend.shared.interfaces.rest.resources.ApiErrorResource;
 import com.test.backend.telemetry.domain.model.commands.DeleteMetricTypeCommand;
-import com.test.backend.telemetry.domain.model.queries.GetAllMetricTypesQuery;
 import com.test.backend.telemetry.domain.model.queries.GetActiveMetricTypesQuery;
+import com.test.backend.telemetry.domain.model.queries.GetAllMetricTypesQuery;
 import com.test.backend.telemetry.domain.services.MetricTypeCommandService;
 import com.test.backend.telemetry.domain.services.MetricTypeQueryService;
 import com.test.backend.telemetry.interfaces.rest.resources.CreateMetricTypeResource;
@@ -11,9 +13,9 @@ import com.test.backend.telemetry.interfaces.rest.resources.UpdateMetricTypeReso
 import com.test.backend.telemetry.interfaces.rest.transform.CreateMetricTypeCommandFromResourceAssembler;
 import com.test.backend.telemetry.interfaces.rest.transform.MetricTypeResourceFromEntityAssembler;
 import com.test.backend.telemetry.interfaces.rest.transform.UpdateMetricTypeCommandFromResourceAssembler;
-import com.test.backend.shared.application.CurrentWorkspaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
@@ -64,44 +66,56 @@ public class MetricTypeController {
     @PostMapping
     @CacheEvict(cacheNames = {"metricTypes", "activeMetricTypes"}, allEntries = true)
     @Operation(summary = "Create a new metric type")
-    public ResponseEntity<MetricTypeResource> createMetricType(@RequestBody CreateMetricTypeResource resource) {
-        // QAS-05: global (cross-tenant) catalog - writes are Administrator only.
+    public ResponseEntity<?> createMetricType(@RequestBody CreateMetricTypeResource resource,
+                                              HttpServletRequest request) {
         if (!currentWorkspaceService.isCurrentUserAdmin()) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            return ApiErrorResource.response(HttpStatus.FORBIDDEN, "Admin privileges required", request);
+        }
+        if (resource == null || isBlank(resource.key()) || isBlank(resource.displayName()) || isBlank(resource.unit())) {
+            return ApiErrorResource.response(HttpStatus.BAD_REQUEST, "Metric key, displayName, and unit are required", request);
         }
         var command = CreateMetricTypeCommandFromResourceAssembler.toCommandFromResource(resource);
         var result = metricTypeCommandService.handle(command);
-        return result.map(mt -> new ResponseEntity<>(MetricTypeResourceFromEntityAssembler.toResourceFromEntity(mt), HttpStatus.CREATED))
-                .orElseGet(() -> ResponseEntity.badRequest().build());
+        if (result.isEmpty()) {
+            return ApiErrorResource.response(HttpStatus.BAD_REQUEST, "Invalid metric type data", request);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(MetricTypeResourceFromEntityAssembler.toResourceFromEntity(result.get()));
     }
 
     @PutMapping("/{id}")
     @CacheEvict(cacheNames = {"metricTypes", "activeMetricTypes"}, allEntries = true)
     @Operation(summary = "Update an existing metric type")
-    public ResponseEntity<MetricTypeResource> updateMetricType(@PathVariable Long id, @RequestBody UpdateMetricTypeResource resource) {
-        // QAS-05: global (cross-tenant) catalog - writes are Administrator only.
+    public ResponseEntity<?> updateMetricType(@PathVariable Long id,
+                                              @RequestBody UpdateMetricTypeResource resource,
+                                              HttpServletRequest request) {
         if (!currentWorkspaceService.isCurrentUserAdmin()) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            return ApiErrorResource.response(HttpStatus.FORBIDDEN, "Admin privileges required", request);
         }
         var command = UpdateMetricTypeCommandFromResourceAssembler.toCommandFromResource(id, resource);
         var result = metricTypeCommandService.handle(command);
-        return result.map(mt -> ResponseEntity.ok(MetricTypeResourceFromEntityAssembler.toResourceFromEntity(mt)))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        if (result.isEmpty()) {
+            return ApiErrorResource.response(HttpStatus.NOT_FOUND, "Metric type not found", request);
+        }
+        return ResponseEntity.ok(MetricTypeResourceFromEntityAssembler.toResourceFromEntity(result.get()));
     }
 
     @DeleteMapping("/{id}")
     @CacheEvict(cacheNames = {"metricTypes", "activeMetricTypes"}, allEntries = true)
     @Operation(summary = "Deactivate a metric type (soft delete)")
-    public ResponseEntity<?> deleteMetricType(@PathVariable Long id) {
-        // QAS-05: global (cross-tenant) catalog - writes are Administrator only.
+    public ResponseEntity<?> deleteMetricType(@PathVariable Long id, HttpServletRequest request) {
         if (!currentWorkspaceService.isCurrentUserAdmin()) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            return ApiErrorResource.response(HttpStatus.FORBIDDEN, "Admin privileges required", request);
         }
         try {
             metricTypeCommandService.handle(new DeleteMetricTypeCommand(id));
             return ResponseEntity.noContent().build();
-        } catch (Exception e) {
-            return ResponseEntity.notFound().build();
+        } catch (IllegalArgumentException e) {
+            return ApiErrorResource.response(HttpStatus.NOT_FOUND, e.getMessage(), request);
         }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

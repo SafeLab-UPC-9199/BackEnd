@@ -3,7 +3,8 @@ package com.test.backend.alerts.interfaces.rest;
 import com.test.backend.alerts.application.internal.eventhandlers.OutboxEventPublishedHandler;
 import com.test.backend.shared.application.CurrentWorkspaceService;
 import com.test.backend.shared.infrastructure.persistence.jpa.repositories.SharedEventOutboxRepository;
-import com.test.backend.shared.domain.model.entities.SharedEventOutbox;
+import com.test.backend.shared.interfaces.rest.resources.ApiErrorResource;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,18 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
-/**
- * Read/ops endpoints over the shared transactional outbox, including DLQ
- * replay for FAILED events. Secured by the global authenticated rule.
- *
- * <p>QAS-05: listing endpoints are filtered by the caller's workspace
- * (organizationId) unless the caller is an Administrator, and the DLQ replay
- * endpoints are Administrator-only.</p>
- */
 @RestController
 @RequestMapping("/api/v1/alerts/outbox")
 public class OutboxAdminController {
@@ -42,12 +33,12 @@ public class OutboxAdminController {
     }
 
     @GetMapping("/failed")
-    public ResponseEntity<List<Map<String, Object>>> failed(@RequestParam(value = "limit", defaultValue = "50") int limit) {
-        if (!canManageOutbox()) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    public ResponseEntity<?> failed(@RequestParam(value = "limit", defaultValue = "50") int limit,
+                                    HttpServletRequest request) {
+        if (!currentWorkspaceService.isCurrentUserAdmin()) {
+            return ApiErrorResource.response(HttpStatus.FORBIDDEN, "Admin privileges required", request);
         }
         var failedEvents = sharedEventOutboxRepository.findAll().stream()
-                .filter(this::visibleToCaller)
                 .filter(e -> "FAILED".equals(e.getStatus()))
                 .limit(limit)
                 .map(e -> Map.<String, Object>of(
@@ -59,21 +50,19 @@ public class OutboxAdminController {
                         "lastError", e.getLastError() != null ? e.getLastError() : "",
                         "occurredAt", e.getOccurredAt()
                 ))
-                .collect(Collectors.toList());
+                .toList();
         return ResponseEntity.ok(failedEvents);
     }
 
     @GetMapping("/stats")
-    public ResponseEntity<Map<String, Long>> stats() {
-        if (!canManageOutbox()) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    public ResponseEntity<?> stats(HttpServletRequest request) {
+        if (!currentWorkspaceService.isCurrentUserAdmin()) {
+            return ApiErrorResource.response(HttpStatus.FORBIDDEN, "Admin privileges required", request);
         }
-        var visible = sharedEventOutboxRepository.findAll().stream()
-                .filter(this::visibleToCaller)
-                .toList();
-        long pending = visible.stream().filter(e -> "PENDING".equals(e.getStatus())).count();
-        long published = visible.stream().filter(e -> "PUBLISHED".equals(e.getStatus())).count();
-        long failed = visible.stream().filter(e -> "FAILED".equals(e.getStatus())).count();
+        var all = sharedEventOutboxRepository.findAll();
+        long pending = all.stream().filter(e -> "PENDING".equals(e.getStatus())).count();
+        long published = all.stream().filter(e -> "PUBLISHED".equals(e.getStatus())).count();
+        long failed = all.stream().filter(e -> "FAILED".equals(e.getStatus())).count();
         return ResponseEntity.ok(Map.of(
                 "pending", pending,
                 "published", published,
@@ -81,10 +70,6 @@ public class OutboxAdminController {
                 "deliveredSinceStartup", outboxEventPublishedHandler.getDeliveredCount()));
     }
 
-    /**
-     * DLQ replay: moves one FAILED event back to PENDING (retry counter and
-     * last error are reset) so the dispatcher attempts delivery again.
-     */
     @PostMapping("/failed/{id}/retry")
     public ResponseEntity<Map<String, Object>> retryFailed(@PathVariable Long id) {
         if (!currentWorkspaceService.isCurrentUserAdmin()) {
@@ -97,7 +82,6 @@ public class OutboxAdminController {
         return ResponseEntity.accepted().body(Map.of("status", "REQUEUED", "id", id));
     }
 
-    /** DLQ replay-all: re-queues every FAILED event in one operation. */
     @PostMapping("/failed/retry-all")
     public ResponseEntity<Map<String, Object>> retryAllFailed() {
         if (!currentWorkspaceService.isCurrentUserAdmin()) {
@@ -105,22 +89,5 @@ public class OutboxAdminController {
         }
         int requeued = sharedEventOutboxRepository.requeueAllFailed();
         return ResponseEntity.accepted().body(Map.of("status", "REQUEUED", "requeued", requeued));
-    }
-
-    /** True when the caller may read outbox entries (admin = global, otherwise workspace-filtered). */
-    private boolean canManageOutbox() {
-        return currentWorkspaceService.isCurrentUserAdmin() || currentWorkspaceService.getCurrentWorkspaceId().isPresent();
-    }
-
-    /** QAS-05 filter: non-administrators only see events of their own workspace. */
-    private boolean visibleToCaller(SharedEventOutbox event) {
-        if (currentWorkspaceService.isCurrentUserAdmin()) {
-            return true;
-        }
-        var workspaceIdOpt = currentWorkspaceService.getCurrentWorkspaceId();
-        if (workspaceIdOpt.isEmpty()) {
-            return false;
-        }
-        return String.valueOf(workspaceIdOpt.get()).equals(event.getOrganizationId());
     }
 }

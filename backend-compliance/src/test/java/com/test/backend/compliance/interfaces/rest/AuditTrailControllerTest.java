@@ -51,7 +51,7 @@ class AuditTrailControllerTest {
         withIdentity("ROLE_USER", "10");
         when(queryService.handle(any())).thenReturn(List.of());
 
-        var response = controller.getAuditTrails(null, null, "alice@safelab.io", null, null, null);
+        var response = controller.getAuditTrails(null, null, "alice@safelab.io", null, null, null, new MockHttpServletRequest());
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         var captor = ArgumentCaptor.forClass(GetAuditTrailsQuery.class);
@@ -64,7 +64,7 @@ class AuditTrailControllerTest {
     void nonAdminCrossOrganizationQueryReturnsForbidden() {
         withIdentity("ROLE_USER", "10");
 
-        var response = controller.getAuditTrails(null, null, null, 99L, null, null);
+        var response = controller.getAuditTrails(null, null, null, 99L, null, null, new MockHttpServletRequest());
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         verifyNoInteractions(queryService);
@@ -74,7 +74,7 @@ class AuditTrailControllerTest {
     void nonAdminWithoutWorkspaceReturnsForbidden() {
         withIdentity("ROLE_USER", null);
 
-        var response = controller.getAuditTrails(null, null, null, null, null, null);
+        var response = controller.getAuditTrails(null, null, null, null, null, null, new MockHttpServletRequest());
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         verifyNoInteractions(queryService);
@@ -85,8 +85,8 @@ class AuditTrailControllerTest {
         withIdentity("ROLE_ADMIN", "10");
         when(queryService.handle(any())).thenReturn(List.of());
 
-        assertEquals(HttpStatus.OK, controller.getAuditTrails(null, null, null, 99L, null, null).getStatusCode());
-        assertEquals(HttpStatus.OK, controller.getAuditTrails(null, null, null, null, null, null).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.getAuditTrails(null, null, null, 99L, null, null, new MockHttpServletRequest()).getStatusCode());
+        assertEquals(HttpStatus.OK, controller.getAuditTrails(null, null, null, null, null, null, new MockHttpServletRequest()).getStatusCode());
 
         var captor = ArgumentCaptor.forClass(GetAuditTrailsQuery.class);
         verify(queryService, org.mockito.Mockito.times(2)).handle(captor.capture());

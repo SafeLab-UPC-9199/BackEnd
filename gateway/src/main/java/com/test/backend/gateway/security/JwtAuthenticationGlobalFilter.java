@@ -27,6 +27,8 @@ import reactor.core.publisher.Mono;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {
@@ -65,11 +67,14 @@ public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {
     private static final String UNAUTHORIZED_BODY =
             "{\"message\":\"Missing or invalid access token\"}";
 
+    private static final long SESSION_CACHE_TTL_MS = 5_000L;
+
     private final SecretKey signingKey;
     private final String iamBaseUrl;
     private final boolean sessionCheckEnabled;
     private final WebClient webClient;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
+    private final Map<String, CachedSession> sessionCache = new ConcurrentHashMap<>();
 
     public JwtAuthenticationGlobalFilter(String secret) {
         this(secret, "http://safelab-backend-iam:8084", false, WebClient.builder().build());
@@ -166,11 +171,21 @@ public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {
         if (!sessionCheckEnabled || sessionId == null) {
             return Mono.just(true);
         }
+        long now = System.currentTimeMillis();
+        CachedSession cached = sessionCache.get(sessionId);
+        if (cached != null && now < cached.expiresAtMillis()) {
+            return Mono.just(cached.active());
+        }
+        if (sessionCache.size() > 10_000) {
+            sessionCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() <= now);
+        }
         return webClient.get()
                 .uri(iamBaseUrl + "/api/v1/security/sessions/{sessionId}/active", sessionId)
                 .retrieve()
                 .bodyToMono(SessionActiveResponse.class)
                 .map(SessionActiveResponse::active)
+                .doOnNext(active -> sessionCache.put(sessionId,
+                        new CachedSession(active, System.currentTimeMillis() + SESSION_CACHE_TTL_MS)))
                 .onErrorResume(e -> {
                     logger.warn("Session active check failed for {}: {}", sessionId, e.getMessage());
                     return Mono.just(false);
@@ -209,4 +224,6 @@ public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private record SessionActiveResponse(boolean active) {}
+
+    private record CachedSession(boolean active, long expiresAtMillis) {}
 }

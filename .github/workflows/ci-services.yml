@@ -1,0 +1,204 @@
+name: CI Services & Monolith
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      gateway: ${{ steps.filter.outputs.gateway }}
+      backend-iam: ${{ steps.filter.outputs.backend-iam }}
+      backend-alerts: ${{ steps.filter.outputs.backend-alerts }}
+      backend-telemetry: ${{ steps.filter.outputs.backend-telemetry }}
+      backend-compliance: ${{ steps.filter.outputs.backend-compliance }}
+      backend-labs: ${{ steps.filter.outputs.backend-labs }}
+      backend-automation: ${{ steps.filter.outputs.backend-automation }}
+      backend-history: ${{ steps.filter.outputs.backend-history }}
+      monolith-render: ${{ steps.filter.outputs.monolith-render }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            gateway:
+              - 'pom.xml'
+              - 'gateway/**'
+            backend-iam:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-iam/**'
+            backend-alerts:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-alerts/**'
+            backend-telemetry:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-telemetry/**'
+            backend-compliance:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-compliance/**'
+            backend-labs:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-labs/**'
+            backend-automation:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-automation/**'
+            backend-history:
+              - 'pom.xml'
+              - 'shared-kernel/**'
+              - 'backend-shared/**'
+              - 'backend-history/**'
+            monolith-render:
+              - 'pom-monolith.xml'
+              - 'Dockerfile'
+              - 'render.yaml'
+              - 'src/**'
+
+  gateway:
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl gateway -am -B test
+      - run: ./mvnw -pl gateway -am -B package -DskipTests
+      - run: docker build -t safelab-gateway:${{ github.sha }} ./gateway
+
+  backend-iam:
+    needs: changes
+    if: needs.changes.outputs.backend-iam == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-iam -am -B test
+      - run: ./mvnw -pl backend-iam -am -B package -DskipTests
+      - run: docker build -t safelab-backend-iam:${{ github.sha }} ./backend-iam
+
+  backend-alerts:
+    needs: changes
+    if: needs.changes.outputs.backend-alerts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-alerts -am -B test
+      - run: ./mvnw -pl backend-alerts -am -B package -DskipTests
+      - run: docker build -t safelab-backend-alerts:${{ github.sha }} ./backend-alerts
+
+  backend-telemetry:
+    needs: changes
+    if: needs.changes.outputs.backend-telemetry == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-telemetry -am -B test
+      - run: ./mvnw -pl backend-telemetry -am -B package -DskipTests
+      - run: docker build -t safelab-backend-telemetry:${{ github.sha }} ./backend-telemetry
+
+  backend-compliance:
+    needs: changes
+    if: needs.changes.outputs.backend-compliance == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-compliance -am -B test
+      - run: ./mvnw -pl backend-compliance -am -B package -DskipTests
+      - run: docker build -t safelab-backend-compliance:${{ github.sha }} ./backend-compliance
+
+  backend-labs:
+    needs: changes
+    if: needs.changes.outputs.backend-labs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-labs -am -B test
+      - run: ./mvnw -pl backend-labs -am -B package -DskipTests
+      - run: docker build -t safelab-backend-labs:${{ github.sha }} ./backend-labs
+
+  backend-automation:
+    needs: changes
+    if: needs.changes.outputs.backend-automation == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-automation -am -B test
+      - run: ./mvnw -pl backend-automation -am -B package -DskipTests
+      - run: docker build -t safelab-backend-automation:${{ github.sha }} ./backend-automation
+
+  backend-history:
+    needs: changes
+    if: needs.changes.outputs.backend-history == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -pl backend-history -am -B test
+      - run: ./mvnw -pl backend-history -am -B package -DskipTests
+      - run: docker build -t safelab-backend-history:${{ github.sha }} ./backend-history
+
+  monolith-render:
+    needs: changes
+    if: needs.changes.outputs.monolith-render == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+          cache: maven
+      - run: ./mvnw -f pom-monolith.xml -N -B test
+      - run: docker build -t safelab-backend:${{ github.sha }} .

@@ -20,6 +20,7 @@ public final class BoundedContextCatalogs {
             Map.entry("users", "safelab_iam"),
             Map.entry("iam_roles", "safelab_iam"),
             Map.entry("user_iam_roles", "safelab_iam"),
+            Map.entry("user_sessions", "safelab_iam"),
             // safelab_labs
             Map.entry("workspaces", "safelab_labs"),
             Map.entry("laboratories", "safelab_labs"),

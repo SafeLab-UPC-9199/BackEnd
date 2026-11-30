@@ -29,8 +29,8 @@ public class RateLimitingFilter implements GlobalFilter, Ordered {
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
     public RateLimitingFilter(
-            @Value("${gateway.rate-limit.capacity:100}") long capacity,
-            @Value("${gateway.rate-limit.refill-per-minute:100}") long refillPerMinute) {
+            @Value("${gateway.rate-limit.capacity:120}") long capacity,
+            @Value("${gateway.rate-limit.refill-per-minute:120}") long refillPerMinute) {
         this.capacity = capacity;
         this.refillPerMinute = refillPerMinute;
     }

@@ -1,5 +1,6 @@
 package com.test.backend.labs.application.internal.commandservices;
 
+import com.test.backend.automation.domain.model.entities.LabUserAccess;
 import com.test.backend.labs.domain.model.aggregates.Laboratory;
 import com.test.backend.labs.domain.model.commands.CreateLaboratoryCommand;
 import com.test.backend.labs.domain.model.commands.UpdateLaboratoryCommand;
@@ -68,8 +69,10 @@ public class LaboratoryCommandServiceImpl implements LaboratoryCommandService {
             }
         }
 
-        laboratoryRepository.save(laboratory);
-        return Optional.of(laboratory);
+        final Laboratory savedLab = laboratoryRepository.save(laboratory);
+        currentWorkspaceService.getCurrentUserProfile().ifPresent(profile ->
+                entityManager.persist(new LabUserAccess(profile, savedLab)));
+        return Optional.of(savedLab);
     }
 
     @Override
@@ -139,36 +142,49 @@ public class LaboratoryCommandServiceImpl implements LaboratoryCommandService {
 
         Long labId = laboratory.getId();
 
-        // 1. Delete calibration records for sensors in this laboratory
         entityManager.createNativeQuery(
-            "DELETE FROM safelab_automation.calibration_records WHERE sensor_configuration_id IN (SELECT id FROM safelab_automation.sensor_configurations WHERE laboratory_id = ?1)"
+                "DELETE FROM safelab_automation.calibration_records WHERE sensor_configuration_id IN (SELECT id FROM safelab_automation.sensor_configurations WHERE laboratory_id = ?1)"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_telemetry.sensor_readings WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_automation.sensor_configurations WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_automation.equipment_thresholds WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "UPDATE safelab_automation.automation_rules SET specific_lab_id = NULL WHERE specific_lab_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_alerts.corrective_actions WHERE incident_id IN (SELECT id FROM safelab_alerts.incidents WHERE laboratory_id = ?1)"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_alerts.incidents WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_alerts.alert_metrics WHERE alert_id IN (SELECT id FROM safelab_alerts.alerts WHERE laboratory_id = ?1)"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_alerts.alerts WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_history.history_records WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_compliance.report_audit_links WHERE report_id IN (SELECT id FROM safelab_compliance.compliance_reports WHERE laboratory_id = ?1)"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_compliance.compliance_reports WHERE laboratory_id = ?1"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_labs.mitigation_systems WHERE storage_unit_id IN (SELECT id FROM safelab_labs.storage_units WHERE laboratory_id = ?1)"
+        ).setParameter(1, labId).executeUpdate();
+        entityManager.createNativeQuery(
+                "DELETE FROM safelab_automation.lab_user_accesses WHERE laboratory_id = ?1"
         ).setParameter(1, labId).executeUpdate();
 
-        // 2. Delete sensor readings for this laboratory
-        entityManager.createNativeQuery(
-            "DELETE FROM safelab_telemetry.sensor_readings WHERE laboratory_id = ?1"
-        ).setParameter(1, labId).executeUpdate();
-
-        // 3. Delete sensor configurations for this laboratory
-        entityManager.createNativeQuery(
-            "DELETE FROM safelab_automation.sensor_configurations WHERE laboratory_id = ?1"
-        ).setParameter(1, labId).executeUpdate();
-
-        // 4. Delete alerts for this laboratory (and alert metrics)
-        entityManager.createNativeQuery(
-            "DELETE FROM safelab_alerts.alert_metrics WHERE alert_id IN (SELECT id FROM safelab_alerts.alerts WHERE laboratory_id = ?1)"
-        ).setParameter(1, labId).executeUpdate();
-
-        entityManager.createNativeQuery(
-            "DELETE FROM safelab_alerts.alerts WHERE laboratory_id = ?1"
-        ).setParameter(1, labId).executeUpdate();
-
-        // 5. Delete lab user accesses for this laboratory
-        entityManager.createNativeQuery(
-            "DELETE FROM safelab_automation.lab_user_accesses WHERE laboratory_id = ?1"
-        ).setParameter(1, labId).executeUpdate();
-
-        // 6. Delete laboratory
         laboratoryRepository.delete(laboratory);
     }
 }

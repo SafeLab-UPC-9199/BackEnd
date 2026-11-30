@@ -24,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 
 @Tag(name = "Alerts", description = "Alert management API")
 @RestController
@@ -60,9 +61,9 @@ public class AlertController {
     })
     public ResponseEntity<AlertResource> getAlertById(@PathVariable Long id) {
         var query = new GetAlertByIdQuery(id);
-        var result = alertQueryService.handle(query);
-        return result.map(alert -> ResponseEntity.ok(AlertResourceFromEntityAssembler.toResourceFromEntity(alert)))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        return alertQueryService.handle(query)
+                .map(alert -> ResponseEntity.ok(AlertResourceFromEntityAssembler.toResourceFromEntity(alert)))
+                .orElseThrow(() -> new NoSuchElementException("Alert not found"));
     }
 
     @PostMapping
@@ -72,10 +73,14 @@ public class AlertController {
             @ApiResponse(responseCode = "400", description = "Invalid alert data provided")
     })
     public ResponseEntity<AlertResource> createAlert(@RequestBody CreateAlertResource resource) {
+        if (resource == null || resource.title() == null || resource.title().isBlank()
+                || resource.severity() == null || resource.severity().isBlank()) {
+            throw new IllegalArgumentException("Alert title and severity are required");
+        }
         var command = CreateAlertCommandFromResourceAssembler.toCommandFromResource(resource);
         var result = alertCommandService.handle(command);
         return result.map(alert -> new ResponseEntity<>(AlertResourceFromEntityAssembler.toResourceFromEntity(alert), HttpStatus.CREATED))
-                .orElseGet(() -> ResponseEntity.badRequest().build());
+                .orElseThrow(() -> new IllegalArgumentException("Invalid alert data provided"));
     }
 
     @PostMapping("/{id}/acknowledge")
