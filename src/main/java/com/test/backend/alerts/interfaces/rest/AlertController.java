@@ -206,7 +206,10 @@ public class AlertController {
         EquipmentThreshold fallbackEquipment = (fallbackSensor != null && fallbackSensor.getEquipment() != null)
                 ? fallbackSensor.getEquipment()
                 : equipmentThresholdRepository.findByLaboratoryId(labId).stream().findFirst().orElse(null);
+        final Long targetSensorId = fallbackSensor != null ? fallbackSensor.getId() : null;
         SensorReading latestReading = sensorReadingRepository.findByLaboratoryId(labId).stream()
+                .filter(r -> targetSensorId == null
+                        || (r.getSensorConfiguration() != null && targetSensorId.equals(r.getSensorConfiguration().getId())))
                 .max(Comparator.comparing(SensorReading::getRecordedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparing(SensorReading::getId, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(null);
