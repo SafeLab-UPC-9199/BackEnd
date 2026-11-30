@@ -19,11 +19,9 @@ class CoreFeaturesRegressionTest extends BaseSeleniumTest {
         String labName = "QA Lab " + suffix;
         String labCode = "QA-" + suffix.toUpperCase();
 
-        apiRequest("POST", "/api/v1/authentication/sign-up",
+        var signUp = apiRequest("POST", "/api/v1/authentication/sign-up",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA Core\",\"roles\":[\"ROLE_USER\"]}", null);
-        String code = HealthAndSwaggerTest.fetchConfirmationCode(email);
-        apiRequest("POST", "/api/v1/authentication/confirm-account",
-                "{\"email\":\"" + email + "\",\"code\":\"" + code + "\"}", null);
+        assertEquals(201, signUp.statusCode());
 
         driver.get(UI_URL + "/login");
         waitVisible(By.id("login-email")).sendKeys(email);

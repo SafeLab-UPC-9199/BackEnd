@@ -17,11 +17,9 @@ class SecurityTwoFactorTest extends BaseSeleniumTest {
         String email = "qa_2fa_" + UUID.randomUUID().toString().substring(0, 8) + "@safelab.test";
         String pass = "Password123!";
 
-        apiRequest("POST", "/api/v1/authentication/sign-up",
+        HttpResponse<String> signUp = apiRequest("POST", "/api/v1/authentication/sign-up",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA 2FA\",\"roles\":[\"ROLE_USER\"]}", null);
-        String confirmCode = HealthAndSwaggerTest.fetchConfirmationCode(email);
-        apiRequest("POST", "/api/v1/authentication/confirm-account",
-                "{\"email\":\"" + email + "\",\"code\":\"" + confirmCode + "\"}", null);
+        assertEquals(201, signUp.statusCode());
 
         HttpResponse<String> extraSession = apiRequest("POST", "/api/v1/authentication/sign-in",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\"}", null);

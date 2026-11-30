@@ -11,6 +11,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 
 import java.util.Properties;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,5 +52,26 @@ class ResendEmailServiceImplTest {
         verify(resendClient).send(captor.capture());
         assertEquals("alerts@verified.example.com", captor.getValue().getFrom());
         assertTrue(captor.getValue().getTo().contains("dest@example.com"));
+    }
+
+    @Test
+    void sendWelcomeEmailUsesResendAndDoesNotPropagateFailures() throws Exception {
+        ResendClient resendClient = mock(ResendClient.class);
+        when(resendClient.send(any())).thenReturn(new CreateEmailResponse());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(null);
+
+        var service = new ResendEmailServiceImpl(
+                resendClient, provider, "", "", "", "welcome@verified.example.com");
+        service.sendWelcomeEmail("dest@example.com", "New User");
+
+        var captor = ArgumentCaptor.forClass(CreateEmailOptions.class);
+        verify(resendClient).send(captor.capture());
+        assertEquals("Welcome to SafeLab", captor.getValue().getSubject());
+        assertTrue(captor.getValue().getTo().contains("dest@example.com"));
+
+        when(resendClient.send(any())).thenThrow(new RuntimeException("Resend down"));
+        assertDoesNotThrow(() -> service.sendWelcomeEmail("dest@example.com", ""));
     }
 }

@@ -66,4 +66,27 @@ class DualEmailServiceTest {
         assertThrows(RuntimeException.class, () ->
                 service.sendVerificationEmail("dest@example.com", "User", "111222"));
     }
+
+    @Test
+    void sendWelcomeEmailDeliversViaResendAndDoesNotThrowOnFailure() throws Exception {
+        ResendClient resendClient = mock(ResendClient.class);
+        when(resendClient.send(any()))
+                .thenReturn(new CreateEmailResponse())
+                .thenThrow(new RuntimeException("403 Forbidden"));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(null);
+
+        var service = new ResendEmailServiceImpl(
+                resendClient, provider, "", "", "", "onboarding@resend.dev");
+
+        assertDoesNotThrow(() -> service.sendWelcomeEmail("user@example.com", "Test User"));
+        var captor = ArgumentCaptor.forClass(CreateEmailOptions.class);
+        verify(resendClient).send(captor.capture());
+        assertEquals("Welcome to SafeLab", captor.getValue().getSubject());
+        assertTrue(captor.getValue().getTo().contains("user@example.com"));
+
+        assertDoesNotThrow(() -> service.sendWelcomeEmail("nonowner@example.com", "Non Owner"));
+        verify(resendClient, times(2)).send(any());
+    }
 }

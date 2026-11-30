@@ -49,12 +49,15 @@ class UsersControllerTest {
         req.addHeader("X-User-Roles", "ROLE_ADMIN");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(req));
         var user = new User("a@safelab.com", "pw", "A");
+        user.setConfirmed(true);
         when(queryService.handle(any(com.test.backend.iam.domain.model.queries.GetAllUsersQuery.class)))
                 .thenReturn(List.of(user));
         when(queryService.handle(any(com.test.backend.iam.domain.model.queries.GetUserByIdQuery.class)))
                 .thenReturn(Optional.of(user));
 
         assertEquals(1, controller.getAllUsers().getBody().size());
-        assertEquals("a@safelab.com", controller.getUserById(1L).getBody().email());
+        var fetched = controller.getUserById(1L).getBody();
+        assertEquals("a@safelab.com", fetched.email());
+        assertEquals(true, fetched.confirmed());
     }
 }

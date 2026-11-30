@@ -35,16 +35,12 @@ class HealthAndSwaggerTest extends BaseSeleniumTest {
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA Error\",\"roles\":[\"ROLE_ADMIN\"]}", null);
         assertEquals(201, signUp.statusCode());
         assertFalse(signUp.body().contains("ROLE_ADMIN"));
+        assertTrue(signUp.body().contains("\"confirmed\":true"));
 
         HttpResponse<String> r409 = apiRequest("POST", "/api/v1/authentication/sign-up",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA Error\",\"roles\":[\"ROLE_USER\"]}", null);
         assertEquals(409, r409.statusCode());
         assertApiErrorShape(r409.body(), 409);
-
-        String code = fetchConfirmationCode(email);
-        HttpResponse<String> confirm = apiRequest("POST", "/api/v1/authentication/confirm-account",
-                "{\"email\":\"" + email + "\",\"code\":\"" + code + "\"}", null);
-        assertEquals(200, confirm.statusCode());
 
         HttpResponse<String> signIn = apiRequest("POST", "/api/v1/authentication/sign-in",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\"}", null);
@@ -84,15 +80,6 @@ class HealthAndSwaggerTest extends BaseSeleniumTest {
         assertTrue(body.contains("\"message\":"), "Missing message in: " + body);
         assertTrue(body.contains("\"path\":"), "Missing path in: " + body);
         assertTrue(body.contains("\"timestamp\":"), "Missing timestamp in: " + body);
-    }
-
-    protected static String fetchConfirmationCode(String email) throws Exception {
-        Process p = new ProcessBuilder("docker", "exec", "safelab-e2e-mysql", "mysql", "-N", "-s",
-                "-u", "root", "-padmin", "-e",
-                "SELECT confirmation_code FROM safelab_iam.users WHERE email='" + email + "';").start();
-        String code = new String(p.getInputStream().readAllBytes()).trim();
-        p.waitFor();
-        return code;
     }
 
     protected static String extractJsonString(String json, String key) {

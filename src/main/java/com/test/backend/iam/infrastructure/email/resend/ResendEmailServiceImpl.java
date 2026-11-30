@@ -60,6 +60,20 @@ public class ResendEmailServiceImpl implements EmailService {
 
     @Override
     @Async
+    public void sendWelcomeEmail(String toEmail, String fullName) {
+        String name = hasText(fullName) ? fullName : "User";
+        String html = "<div style=\"font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;\">" +
+                "  <h2 style=\"color: #0f172a; margin-bottom: 8px;\">Welcome to SafeLab</h2>" +
+                "  <p style=\"color: #475569; font-size: 16px;\">Hi " + name + ",</p>" +
+                "  <p style=\"color: #475569; font-size: 16px; line-height: 24px;\">Your SafeLab account is active and ready to use. You can sign in right away.</p>" +
+                "  <hr style=\"border: none; border-top: 1px solid #f1f5f9; margin: 24px 0;\" />" +
+                "  <p style=\"color: #94a3b8; font-size: 12px; text-align: center;\">&copy; 2026 SafeLab. All rights reserved.</p>" +
+                "</div>";
+        deliver(toEmail, "Welcome to SafeLab", html, false);
+    }
+
+    @Override
+    @Async
     public void sendAlertEmail(String toEmail, String recipientName, String labName, String alertTitle,
                                String alertDescription, String severity, String sensorName,
                                String metricValue, String thresholdValue) {

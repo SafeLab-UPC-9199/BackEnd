@@ -26,6 +26,7 @@ import com.test.backend.iam.infrastructure.persistence.jpa.repositories.UserRepo
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,9 @@ public class UserCommandServiceImpl implements UserCommandService {
     private final SessionAuditService sessionAuditService;
     private final AccountProtectionService accountProtectionService;
     private final SecurityAuditService securityAuditService;
+
+    @Value("${app.auth.require-email-verification:false}")
+    private boolean requireEmailVerification = false;
 
     public UserCommandServiceImpl(UserRepository userRepository,
                                   IamRoleRepository roleRepository,
@@ -99,7 +103,11 @@ public class UserCommandServiceImpl implements UserCommandService {
             return Optional.empty();
         }
         if (!user.isConfirmed()) {
-            throw new UserNotConfirmedException("User account is not confirmed");
+            if (requireEmailVerification) {
+                throw new UserNotConfirmedException("User account is not confirmed");
+            }
+            user.setConfirmed(true);
+            userRepository.save(user);
         }
 
         boolean passwordExpired = accountProtectionService.isAtRisk(user);
@@ -155,6 +163,9 @@ public class UserCommandServiceImpl implements UserCommandService {
         var existingOptional = userRepository.findByEmail(command.email());
         if (existingOptional.isPresent()) {
             var existing = existingOptional.get();
+            if (!requireEmailVerification) {
+                throw new UserAlreadyExistsException("This email is already registered. Please sign in instead.");
+            }
             if (!existing.isConfirmed()) {
                 sendNewConfirmationCode(existing);
                 throw new UserAlreadyExistsException("EMAIL_ALREADY_EXISTS_UNCONFIRMED");
@@ -176,7 +187,15 @@ public class UserCommandServiceImpl implements UserCommandService {
                 roles
         );
 
-        if ("admin@safelab.com".equals(command.email())) {
+        if (!requireEmailVerification) {
+            user.setConfirmed(true);
+            userRepository.save(user);
+            try {
+                emailService.sendWelcomeEmail(user.getEmail(), user.getFullName());
+            } catch (Exception e) {
+                logger.warn("Best-effort welcome email failed for {}: {}", user.getEmail(), e.getMessage());
+            }
+        } else if ("admin@safelab.com".equals(command.email())) {
             user.setConfirmed(true);
             userRepository.save(user);
         } else {

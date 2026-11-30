@@ -14,11 +14,9 @@ class ZLastRateLimitTest extends BaseSeleniumTest {
         String email = "qa_rl_" + UUID.randomUUID().toString().substring(0, 8) + "@safelab.test";
         String pass = "Password123!";
 
-        apiRequest("POST", "/api/v1/authentication/sign-up",
+        HttpResponse<String> signUp = apiRequest("POST", "/api/v1/authentication/sign-up",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA Rate\",\"roles\":[\"ROLE_USER\"]}", null);
-        String code = HealthAndSwaggerTest.fetchConfirmationCode(email);
-        apiRequest("POST", "/api/v1/authentication/confirm-account",
-                "{\"email\":\"" + email + "\",\"code\":\"" + code + "\"}", null);
+        assertEquals(201, signUp.statusCode());
 
         HttpResponse<String> signIn = apiRequest("POST", "/api/v1/authentication/sign-in",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\"}", null);

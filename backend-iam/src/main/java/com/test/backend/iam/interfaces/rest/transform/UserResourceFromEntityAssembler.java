@@ -15,7 +15,8 @@ public class UserResourceFromEntityAssembler {
                 entity.getId(),
                 entity.getEmail(),
                 entity.getFullName(),
-                roles
+                roles,
+                entity.isConfirmed()
         );
     }
 }

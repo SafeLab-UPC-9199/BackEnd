@@ -40,27 +40,22 @@ class RegistrationAndLockoutTest extends BaseSeleniumTest {
         confirmPassInput.sendKeys(pass);
         driver.findElement(By.id("sign-up-btn")).click();
 
-        wait.until(d -> d.getCurrentUrl().contains("/confirm-account"));
-        assertEquals("one-time-code", waitVisible(By.id("confirm-code")).getAttribute("autocomplete"));
+        wait.until(d -> d.getCurrentUrl().contains("/login") && d.getCurrentUrl().contains("confirmed=true"));
+        WebElement banner = waitVisible(By.cssSelector(".login-success-message[role='status']"));
+        assertFalse(banner.getText().isBlank());
 
         HttpResponse<String> dup = apiRequest("POST", "/api/v1/authentication/sign-up",
                 "{\"email\":\"" + email + "\",\"password\":\"" + pass + "\",\"fullName\":\"QA Reg User\",\"roles\":[\"ROLE_USER\"]}", null);
         assertEquals(409, dup.statusCode());
 
-        driver.get(UI_URL + "/login");
-        waitVisible(By.id("login-email")).sendKeys(email);
+        WebElement loginEmailInput = waitVisible(By.id("login-email"));
+        loginEmailInput.clear();
+        loginEmailInput.sendKeys(email);
         driver.findElement(By.id("login-password")).sendKeys(pass);
         driver.findElement(By.id("sign-in-btn")).click();
-        wait.until(d -> d.getCurrentUrl().contains("/confirm-account") || !d.findElements(By.cssSelector("[role='alert'], .error-message, mat-error")).isEmpty());
+        wait.until(d -> !d.getCurrentUrl().contains("/login"));
 
-        String code = HealthAndSwaggerTest.fetchConfirmationCode(email);
-        driver.get(UI_URL + "/confirm-account?email=" + email);
-        WebElement confirmEmail = waitVisible(By.id("confirm-email"));
-        if (confirmEmail.getAttribute("value").isEmpty()) {
-            confirmEmail.sendKeys(email);
-        }
-        driver.findElement(By.id("confirm-code")).sendKeys(code);
-        driver.findElement(By.id("confirm-submit-btn")).click();
+        waitClickable(By.id("logout-btn")).click();
         wait.until(d -> d.getCurrentUrl().contains("/login"));
 
         for (int i = 0; i < 6; i++) {

@@ -27,6 +27,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
@@ -133,8 +134,33 @@ class UserCommandServiceImplTest {
     }
 
     @Test
-    @DisplayName("handle(SignInCommand) should throw UserNotConfirmedException when account is unconfirmed (AAA)")
-    void handle_SignIn_ShouldThrowException_WhenAccountNotConfirmed() {
+    @DisplayName("handle(SignInCommand) auto-confirms unconfirmed account when requireEmailVerification is false")
+    void handle_SignIn_ShouldAutoConfirmAndSucceed_WhenUnconfirmedAndVerificationNotRequired() {
+        var command = new SignInCommand("unconfirmed@safelab.pe", "Password123!");
+        var user = new User("unconfirmed@safelab.pe", "encodedPassword", "Unconfirmed User");
+        user.setConfirmed(false);
+        user.addRoles(List.of(new Role(Roles.ROLE_USER)));
+        when(userRepository.findByEmail("unconfirmed@safelab.pe")).thenReturn(Optional.of(user));
+        when(hashingService.matches("Password123!", "encodedPassword")).thenReturn(true);
+        var session = new UserSession("sess-2", 1L, "unconfirmed@safelab.pe", null, "unknown", "Unknown", "Unknown",
+                Instant.now(), Instant.now().plusSeconds(3600));
+        when(sessionAuditService.createSession(eq(user), isNull(), anyString(), isNull(), isNull())).thenReturn(session);
+        when(tokenService.generateToken(eq("unconfirmed@safelab.pe"), anyList(), isNull(), eq("sess-2")))
+                .thenReturn("jwt-token-456");
+
+        Optional<AuthenticatedUser> result = service.handle(command);
+
+        assertTrue(result.isPresent());
+        assertTrue(user.isConfirmed());
+        assertEquals("jwt-token-456", result.get().token());
+        verify(userRepository).save(user);
+        verify(tokenService).generateToken(eq("unconfirmed@safelab.pe"), anyList(), isNull(), eq("sess-2"));
+    }
+
+    @Test
+    @DisplayName("handle(SignInCommand) throws UserNotConfirmedException when unconfirmed and requireEmailVerification is true")
+    void handle_SignIn_ShouldThrowException_WhenAccountNotConfirmedAndVerificationRequired() {
+        ReflectionTestUtils.setField(service, "requireEmailVerification", true);
         var command = new SignInCommand("unconfirmed@safelab.pe", "Password123!");
         var user = mock(User.class);
         when(userRepository.findByEmail("unconfirmed@safelab.pe")).thenReturn(Optional.of(user));
@@ -149,8 +175,72 @@ class UserCommandServiceImplTest {
     }
 
     @Test
-    @DisplayName("handle(SignUpCommand) should create user and send confirmation email when email is new (AAA)")
-    void handle_SignUp_ShouldCreateUser_WhenEmailDoesNotExist() {
+    @DisplayName("handle(SignUpCommand) auto-confirms user and sends best-effort welcome email when requireEmailVerification is false")
+    void handle_SignUp_ShouldAutoConfirmAndSendWelcomeEmail_WhenVerificationNotRequired() {
+        var command = new SignUpCommand(
+                "newuser@safelab.pe",
+                "Password123!",
+                "New User",
+                List.of(Roles.ROLE_USER)
+        );
+        when(userRepository.findByEmail("newuser@safelab.pe")).thenReturn(Optional.empty());
+        when(roleRepository.findByName(Roles.ROLE_USER)).thenReturn(Optional.of(new Role(Roles.ROLE_USER)));
+        when(hashingService.encode("Password123!")).thenReturn("encodedPassword");
+
+        Optional<User> result = service.handle(command);
+
+        assertTrue(result.isPresent());
+        assertTrue(result.get().isConfirmed());
+        verify(userRepository).save(result.get());
+        verify(emailService).sendWelcomeEmail("newuser@safelab.pe", "New User");
+        verify(emailService, never()).sendVerificationEmail(anyString(), anyString(), anyString());
+        verify(eventPublisher).publishEvent(any(com.test.backend.iam.domain.model.events.UserRegisteredEvent.class));
+    }
+
+    @Test
+    @DisplayName("handle(SignUpCommand) succeeds even if welcome email throws when requireEmailVerification is false")
+    void handle_SignUp_ShouldSucceed_WhenWelcomeEmailFailsInDirectMode() {
+        var command = new SignUpCommand(
+                "newuser@safelab.pe",
+                "Password123!",
+                "New User",
+                List.of(Roles.ROLE_USER)
+        );
+        when(userRepository.findByEmail("newuser@safelab.pe")).thenReturn(Optional.empty());
+        when(roleRepository.findByName(Roles.ROLE_USER)).thenReturn(Optional.of(new Role(Roles.ROLE_USER)));
+        when(hashingService.encode("Password123!")).thenReturn("encodedPassword");
+        doThrow(new RuntimeException("403 Forbidden")).when(emailService).sendWelcomeEmail(anyString(), anyString());
+
+        Optional<User> result = service.handle(command);
+
+        assertTrue(result.isPresent());
+        assertTrue(result.get().isConfirmed());
+        verify(userRepository).save(result.get());
+        verify(eventPublisher).publishEvent(any(com.test.backend.iam.domain.model.events.UserRegisteredEvent.class));
+    }
+
+    @Test
+    @DisplayName("handle(SignUpCommand) throws sign-in prompt when email exists and requireEmailVerification is false")
+    void handle_SignUp_ShouldThrowSignInMessage_WhenEmailExistsInDirectMode() {
+        var command = new SignUpCommand(
+                "existing@safelab.pe",
+                "Password123!",
+                "Existing User",
+                List.of(Roles.ROLE_USER)
+        );
+        var existing = new User("existing@safelab.pe", "pwd", "Existing User");
+        when(userRepository.findByEmail("existing@safelab.pe")).thenReturn(Optional.of(existing));
+
+        var ex = assertThrows(UserAlreadyExistsException.class, () -> service.handle(command));
+        assertEquals("This email is already registered. Please sign in instead.", ex.getMessage());
+        verifyNoMoreInteractions(userRepository);
+        verifyNoInteractions(emailService, hashingService);
+    }
+
+    @Test
+    @DisplayName("handle(SignUpCommand) creates unconfirmed user and sends 6-digit code when requireEmailVerification is true")
+    void handle_SignUp_ShouldCreateUnconfirmedUserAndSendCode_WhenVerificationRequired() {
+        ReflectionTestUtils.setField(service, "requireEmailVerification", true);
         var command = new SignUpCommand(
                 "newuser@safelab.pe",
                 "Password123!",
@@ -165,16 +255,18 @@ class UserCommandServiceImplTest {
         Optional<User> result = service.handle(command);
 
         assertTrue(result.isPresent());
-        assertEquals("newuser@safelab.pe", result.get().getEmail());
-        verify(userRepository).findByEmail("newuser@safelab.pe");
+        assertFalse(result.get().isConfirmed());
+        assertNotNull(result.get().getConfirmationCode());
+        assertTrue(result.get().getConfirmationCode().matches("\\d{6}"));
         verify(userRepository).save(any(User.class));
         verify(emailService).sendVerificationEmail(eq("newuser@safelab.pe"), eq("New User"), anyString());
         verify(eventPublisher).publishEvent(any(com.test.backend.iam.domain.model.events.UserRegisteredEvent.class));
     }
 
     @Test
-    @DisplayName("handle(SignUpCommand) should throw UserAlreadyExistsException when email already exists and is confirmed (AAA)")
-    void handle_SignUp_ShouldThrowException_WhenEmailAlreadyExists() {
+    @DisplayName("handle(SignUpCommand) throws UserAlreadyExistsException when email already exists and is confirmed in strict mode")
+    void handle_SignUp_ShouldThrowException_WhenEmailAlreadyExistsAndConfirmedInStrictMode() {
+        ReflectionTestUtils.setField(service, "requireEmailVerification", true);
         var command = new SignUpCommand(
                 "existing@safelab.pe",
                 "Password123!",
@@ -193,8 +285,9 @@ class UserCommandServiceImplTest {
     }
 
     @Test
-    @DisplayName("handle(SignUpCommand) should regenerate code, resend email, and throw EMAIL_ALREADY_EXISTS_UNCONFIRMED when unconfirmed (AAA)")
-    void handle_SignUp_ShouldResendCodeAndThrow_WhenEmailExistsUnconfirmed() {
+    @DisplayName("handle(SignUpCommand) regenerates code and throws EMAIL_ALREADY_EXISTS_UNCONFIRMED in strict mode")
+    void handle_SignUp_ShouldResendCodeAndThrow_WhenEmailExistsUnconfirmedInStrictMode() {
+        ReflectionTestUtils.setField(service, "requireEmailVerification", true);
         var command = new SignUpCommand(
                 "unconfirmed@safelab.pe",
                 "Password123!",
