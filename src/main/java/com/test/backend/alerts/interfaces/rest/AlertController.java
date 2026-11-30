@@ -1,5 +1,6 @@
 package com.test.backend.alerts.interfaces.rest;
 
+import com.test.backend.alerts.domain.model.aggregates.Alert;
 import com.test.backend.alerts.domain.model.commands.AcknowledgeAlertCommand;
 import com.test.backend.alerts.domain.model.commands.AttendAlertCommand;
 import com.test.backend.alerts.domain.model.commands.CloseAlertCommand;
@@ -15,7 +16,13 @@ import com.test.backend.alerts.interfaces.rest.resources.UpdateAlertResource;
 import com.test.backend.alerts.interfaces.rest.transform.AlertResourceFromEntityAssembler;
 import com.test.backend.alerts.interfaces.rest.transform.CreateAlertCommandFromResourceAssembler;
 import com.test.backend.alerts.interfaces.rest.transform.UpdateAlertCommandFromResourceAssembler;
+import com.test.backend.automation.domain.model.aggregates.EquipmentThreshold;
+import com.test.backend.automation.domain.model.aggregates.SensorConfiguration;
+import com.test.backend.automation.infrastructure.persistence.jpa.repositories.EquipmentThresholdRepository;
+import com.test.backend.automation.infrastructure.persistence.jpa.repositories.SensorConfigurationRepository;
 import com.test.backend.shared.interfaces.rest.resources.ApiErrorResource;
+import com.test.backend.telemetry.domain.model.aggregates.SensorReading;
+import com.test.backend.telemetry.infrastructure.persistence.jpa.repositories.SensorReadingRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -27,6 +34,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Comparator;
 import java.util.List;
 
 @Tag(name = "Alerts", description = "Alert management API")
@@ -46,10 +54,20 @@ public class AlertController {
 
     private final AlertCommandService alertCommandService;
     private final AlertQueryService alertQueryService;
+    private final SensorConfigurationRepository sensorConfigurationRepository;
+    private final SensorReadingRepository sensorReadingRepository;
+    private final EquipmentThresholdRepository equipmentThresholdRepository;
 
-    public AlertController(AlertCommandService alertCommandService, AlertQueryService alertQueryService) {
+    public AlertController(AlertCommandService alertCommandService,
+                           AlertQueryService alertQueryService,
+                           SensorConfigurationRepository sensorConfigurationRepository,
+                           SensorReadingRepository sensorReadingRepository,
+                           EquipmentThresholdRepository equipmentThresholdRepository) {
         this.alertCommandService = alertCommandService;
         this.alertQueryService = alertQueryService;
+        this.sensorConfigurationRepository = sensorConfigurationRepository;
+        this.sensorReadingRepository = sensorReadingRepository;
+        this.equipmentThresholdRepository = equipmentThresholdRepository;
     }
 
     @GetMapping
@@ -60,7 +78,7 @@ public class AlertController {
     public ResponseEntity<List<AlertResource>> getAllAlerts() {
         var alerts = alertQueryService.handle(new GetAllAlertsQuery());
         var resources = alerts.stream()
-                .map(AlertResourceFromEntityAssembler::toResourceFromEntity)
+                .map(this::toEnrichedResource)
                 .toList();
         return ResponseEntity.ok(resources);
     }
@@ -75,7 +93,7 @@ public class AlertController {
         if (result.isEmpty()) {
             return ApiErrorResource.response(HttpStatus.NOT_FOUND, "Alert not found", request);
         }
-        return ResponseEntity.ok(AlertResourceFromEntityAssembler.toResourceFromEntity(result.get()));
+        return ResponseEntity.ok(toEnrichedResource(result.get()));
     }
 
     @PostMapping
@@ -93,7 +111,7 @@ public class AlertController {
             return ApiErrorResource.response(HttpStatus.BAD_REQUEST, "Invalid alert data", request);
         }
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(AlertResourceFromEntityAssembler.toResourceFromEntity(result.get()));
+                .body(toEnrichedResource(result.get()));
     }
 
     @PostMapping("/{id}/acknowledge")
@@ -145,7 +163,7 @@ public class AlertController {
         if (result.isEmpty()) {
             return ApiErrorResource.response(HttpStatus.NOT_FOUND, "Alert not found", request);
         }
-        return ResponseEntity.ok(AlertResourceFromEntityAssembler.toResourceFromEntity(result.get()));
+        return ResponseEntity.ok(toEnrichedResource(result.get()));
     }
 
     @DeleteMapping("/{id}")
@@ -162,12 +180,37 @@ public class AlertController {
         }
     }
 
-    private ResponseEntity<?> transitionAlert(java.util.Optional<com.test.backend.alerts.domain.model.aggregates.Alert> result,
+    private ResponseEntity<?> transitionAlert(java.util.Optional<Alert> result,
                                               HttpServletRequest request) {
         if (result.isEmpty()) {
             return ApiErrorResource.response(HttpStatus.NOT_FOUND, "Alert not found", request);
         }
-        return ResponseEntity.ok(AlertResourceFromEntityAssembler.toResourceFromEntity(result.get()));
+        return ResponseEntity.ok(toEnrichedResource(result.get()));
+    }
+
+    private AlertResource toEnrichedResource(Alert alert) {
+        if (alert == null || alert.getLaboratory() == null) {
+            return AlertResourceFromEntityAssembler.toResourceFromEntity(alert);
+        }
+        Long labId = alert.getLaboratory().getId();
+        Long workspaceId = alert.getLaboratory().getWorkspace() != null
+                ? alert.getLaboratory().getWorkspace().getId()
+                : null;
+        SensorConfiguration fallbackSensor = alert.getSensorConfiguration();
+        if (fallbackSensor == null && workspaceId != null) {
+            fallbackSensor = sensorConfigurationRepository.findByLaboratoryWorkspaceId(workspaceId).stream()
+                    .filter(s -> s.getLaboratory() != null && labId.equals(s.getLaboratory().getId()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        EquipmentThreshold fallbackEquipment = (fallbackSensor != null && fallbackSensor.getEquipment() != null)
+                ? fallbackSensor.getEquipment()
+                : equipmentThresholdRepository.findByLaboratoryId(labId).stream().findFirst().orElse(null);
+        SensorReading latestReading = sensorReadingRepository.findByLaboratoryId(labId).stream()
+                .max(Comparator.comparing(SensorReading::getRecordedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(SensorReading::getId, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        return AlertResourceFromEntityAssembler.toResourceFromEntity(alert, fallbackSensor, latestReading, fallbackEquipment);
     }
 
     private static boolean isBlank(String value) {

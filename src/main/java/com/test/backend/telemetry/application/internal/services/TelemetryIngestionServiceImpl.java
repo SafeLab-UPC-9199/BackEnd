@@ -397,7 +397,12 @@ public class TelemetryIngestionServiceImpl implements TelemetryIngestionService 
                 AlertMetric lastCalMetric = new AlertMetric();
                 lastCalMetric.setAlert(alert);
                 lastCalMetric.setLabel("lastCalibration");
-                lastCalMetric.setValue(sensor.getCalibrationDate() != null ? sensor.getCalibrationDate().toString() : "N/A");
+                String calDate = sensor.getCalibrationDate() != null
+                        ? sensor.getCalibrationDate().toString()
+                        : (sensor.getCreatedAt() != null
+                                ? sensor.getCreatedAt().toInstant().atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+                                : java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString());
+                lastCalMetric.setValue(calDate);
                 alertMetrics.add(lastCalMetric);
 
                 AlertMetric signalMetric = new AlertMetric();
