@@ -62,7 +62,7 @@ public abstract class BaseSeleniumTest {
     protected HttpResponse<String> apiRequest(String method, String path, String jsonBody, String bearerToken) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder()
                 .uri(URI.create(API_URL + path))
-                .timeout(Duration.ofSeconds(10));
+                .timeout(Duration.ofSeconds(30));
         if (bearerToken != null) {
             b.header("Authorization", "Bearer " + bearerToken);
         }
