@@ -80,6 +80,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl gateway -am -B test
       - run: ./mvnw -pl gateway -am -B package -DskipTests
       - run: docker build -t safelab-gateway:${{ github.sha }} ./gateway
@@ -95,6 +96,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-iam -am -B test
       - run: ./mvnw -pl backend-iam -am -B package -DskipTests
       - run: docker build -t safelab-backend-iam:${{ github.sha }} ./backend-iam
@@ -110,6 +112,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-alerts -am -B test
       - run: ./mvnw -pl backend-alerts -am -B package -DskipTests
       - run: docker build -t safelab-backend-alerts:${{ github.sha }} ./backend-alerts
@@ -125,6 +128,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-telemetry -am -B test
       - run: ./mvnw -pl backend-telemetry -am -B package -DskipTests
       - run: docker build -t safelab-backend-telemetry:${{ github.sha }} ./backend-telemetry
@@ -140,6 +144,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-compliance -am -B test
       - run: ./mvnw -pl backend-compliance -am -B package -DskipTests
       - run: docker build -t safelab-backend-compliance:${{ github.sha }} ./backend-compliance
@@ -155,6 +160,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-labs -am -B test
       - run: ./mvnw -pl backend-labs -am -B package -DskipTests
       - run: docker build -t safelab-backend-labs:${{ github.sha }} ./backend-labs
@@ -170,6 +176,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-automation -am -B test
       - run: ./mvnw -pl backend-automation -am -B package -DskipTests
       - run: docker build -t safelab-backend-automation:${{ github.sha }} ./backend-automation
@@ -185,6 +192,7 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -pl backend-history -am -B test
       - run: ./mvnw -pl backend-history -am -B package -DskipTests
       - run: docker build -t safelab-backend-history:${{ github.sha }} ./backend-history
@@ -200,5 +208,6 @@ jobs:
           distribution: temurin
           java-version: '24'
           cache: maven
+      - run: chmod +x mvnw
       - run: ./mvnw -f pom-monolith.xml -N -B test
       - run: docker build -t safelab-backend:${{ github.sha }} .
